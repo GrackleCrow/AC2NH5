@@ -1,0 +1,20 @@
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# track configs and pictures are personal: they name your folders, and the tracks belong to their authors
+tracks/*
+!tracks/.gitkeep
+
+# never commit game or track files
+*.sab
+*.kn5
+*.ai
+*.pkl
+*.dds
+*.dll
+*.zip
+*.7z
+*.rar
+package/

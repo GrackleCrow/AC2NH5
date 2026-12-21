@@ -1,0 +1,6 @@
+UnityPy==1.25.4
+numpy>=2.0
+Pillow>=10.1
+etcpak>=0.9.15
+texture2ddecoder>=1.0.5
+PySide6-Essentials>=6.6

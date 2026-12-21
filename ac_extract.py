@@ -1,0 +1,211 @@
+"""AC2NH5 step 1: an Assetto Corsa track folder -> pickles for ac_build.py.
+usage: python ac2nh5.py extract tracks/<key>.json
+
+AC is right-handed y-up, Heat 5 (Unity) left-handed y-up: every point is mirrored in x (kn5x.to_unity), triangle
+winding reversed (then checked against the normals). AC UVs are D3D (v down, DDS row 0 on top); ac_build flips image rows for Unity,
+so v is stored as 1 - v. Outputs in the config's cache folder:
+  visual.pkl  : {"<kn5>:<material>": dict(V, N, U, T, tex_name, norm_name, alpha, shader, n_obj, blend)} - world space
+  textures.pkl: {texture name: DDS / PNG bytes} (decoded in ac_build as needed)
+  coll.pkl    : {"asphalt"|"curbs"|"grass"|"sand"|"walls": (V, T)} - AC's physics meshes (name = digit + surface key)
+  race.pkl    : racing line (+ edges, speeds), pit lane, stalls, grid, start / finish gate - Heat 5 frame
+Never decrypts anything: a kn5 that does not parse is reported and skipped.
+"""
+import os, re, pickle, collections
+import numpy as np
+import kn5x
+
+SURF_WORDS = [(r"WALL|FENCE|BARRIER", "walls"), (r"KERB|CURB|RUMBLE", "curbs"), (r"SAND|GRAVEL|TRAP", "sand"),
+              (r"GRASS|CARPET|CUT|DIRT|TURF|GROUND|EXTRA", "grass"), (r"ROAD|ASPHALT|PIT|TARMAC|CONCRETE|TRACK", "asphalt")]
+PHYS = re.compile(r"^\d+([A-Z]+)")
+UNK_WORDS = [({"WALL", "WALLS", "BARRIER", "FENCE"}, "walls"), ({"KERB", "KERBS", "CURB", "CURBS"}, "curbs"),
+             ({"SAND", "GRAVEL"}, "sand"), ({"GRASS", "TURF"}, "grass"),
+             ({"ROAD", "ASPH", "ASPHALT", "PITS", "PITLANE", "TARMAC", "CONCRETE"}, "asphalt")]
+
+
+def first(*paths):
+    return next((p for p in paths if p and os.path.exists(p)), None)
+
+
+def surfaces(src, layout):
+    """surfaces.ini KEY -> Heat 5 role: by its name first, else by its flags (valid track = asphalt, dirt = grass)"""
+    p = first(os.path.join(src, layout, "data", "surfaces.ini") if layout else None, os.path.join(src, "data", "surfaces.ini"))
+    # AC's own defaults (assettocorsa/system/data/surfaces.ini: ROAD GRASS KERB SAND) - tracks use them without listing them
+    roles = {"WALL": "walls", "ROAD": "asphalt", "GRASS": "grass", "KERB": "curbs", "SAND": "sand"}
+    if not p:
+        return roles
+    for sec in re.split(r"\n(?=\[)", open(p, errors="replace").read()):
+        m = re.search(r"KEY=(\w+)", sec)
+        if not m:
+            continue
+        key = m.group(1).upper()
+        role = next((r for pat, r in SURF_WORDS if re.search(pat, key)), None)
+        if role is None:
+            valid = re.search(r"IS_VALID_TRACK=1", sec); dirt = re.search(r"DIRT_ADDITIVE=([\d.]+)", sec)
+            role = "asphalt" if valid else "sand" if dirt and float(dirt.group(1)) > 0.5 else "grass"
+        roles[key] = role
+    return roles
+
+
+def model_list(src, layout):
+    p = first(os.path.join(src, f"models_{layout}.ini") if layout else None, os.path.join(src, "models.ini"))
+    if p:
+        ini = open(p, errors="replace").read()
+        out = []
+        for sec in re.split(r"\n(?=\[)", ini):
+            if sec.startswith("[MODEL_"):
+                f = re.search(r"FILE=(\S+)", sec).group(1)
+                m = re.search(r"POSITION=([^\n]+)", sec)
+                out.append((f, [float(x) for x in m.group(1).split(",")] if m else [0, 0, 0]))
+        return out
+    return [(f, [0, 0, 0]) for f in sorted(os.listdir(src)) if f.lower().endswith(".kn5")]     # single-kn5 track
+
+
+def ai_edges(path):
+    a = kn5x.read_ai(path); P = a["pos"]; e = a["extras"]
+    f = (np.roll(P, -1, 0) - np.roll(P, 1, 0)) / 2                    # closed loop
+    if not path.endswith("fast_lane.ai"):
+        f = np.gradient(P, axis=0)
+    rt = np.stack([-f[:, 2], np.zeros(len(f)), f[:, 0]], 1)              # AC (right-handed): right = fwd x up
+    rt /= np.maximum(np.linalg.norm(rt, axis=1, keepdims=True), 1e-9)
+    L = P - rt * e["sideLeft"][:, None]; R = P + rt * e["sideRight"][:, None]
+    return dict(mid=kn5x.to_unity(P), left=kn5x.to_unity(L), right=kn5x.to_unity(R), speed=e["speed"], length=a["length"],
+                sideL=e["sideLeft"], sideR=e["sideRight"])
+
+
+def run(cfg, log=print):
+    SRC, LAYOUT, OUT = cfg["src"], cfg.get("layout", ""), cfg["cache"]
+    os.makedirs(OUT, exist_ok=True)
+    skip_file = re.compile(cfg.get("skip_files") or r"^(heli_|blimp|airliner|crowds|groove)", re.I)
+    skip_mesh = re.compile(cfg.get("skip_meshes") or r"^(AC_|SHADOWBOX|shadow)", re.I)
+    roles = surfaces(SRC, LAYOUT)
+    log(f"surfaces: {roles}")
+    groups = collections.defaultdict(lambda: dict(V=[], N=[], U=[], T=[], n=0))
+    mat_info, textures, coll, dummies = {}, {}, collections.defaultdict(lambda: ([], [])), {}
+    n_mesh = n_skip = 0
+    unk = {}
+    agree = [0, 0]
+    for f, pos in model_list(SRC, LAYOUT):
+        p = os.path.join(SRC, f)
+        if not os.path.exists(p):
+            log(f"  {f}: not in the pack (skipped)"); continue
+        if skip_file.search(f):
+            log(f"  {f}: skipped (config skip_files)"); continue
+        try:
+            k = kn5x.read(p)
+        except Exception as e:
+            log(f"  {f}: cannot read ({e}) - skipped (encrypted / unknown kn5 are never decrypted)"); continue
+        off = np.array(pos)
+        for d in k["dummies"]:
+            if d["name"].startswith("AC_"):
+                W = d["W"].copy(); W[3, :3] += off
+                dummies[d["name"]] = W
+        for m in k["meshes"]:
+            W = m["W"]
+            Vw = m["v"]["pos"].astype(np.float64) @ W[:3, :3] + W[3, :3] + off
+            Nw = m["v"]["nrm"].astype(np.float64) @ np.linalg.inv(W[:3, :3]).T      # normals: inverse transpose
+            Vw, Nw = kn5x.to_unity(Vw), kn5x.to_unity(Nw)
+            Nw /= np.maximum(np.linalg.norm(Nw, axis=1, keepdims=True), 1e-9)
+            T = m["idx"].astype(np.int64).reshape(-1, 3)[:, ::-1]
+            if np.linalg.det(W[:3, :3]) < 0:
+                T = T[:, ::-1]
+            pm = PHYS.match(m["name"])
+            # surface key = the LONGEST surfaces.ini key the name continues with (keys can have a "_": "01ASPH_BRANDS")
+            rk = next((k_ for k_ in sorted(roles, key=len, reverse=True) if pm and m["name"][pm.end(1) - len(pm.group(1)):].upper().startswith(k_)), None)
+            role = roles[rk] if rk else None
+            if pm and not rk:                                  # unknown key ("15CNC_PITS"): by the words in it
+                # whole words only: "1PIT_STAND" / "1SANDSTONE" must not become collision
+                _tok = set(re.split(r"[_\d\W]+", m["name"][pm.start(1):].upper()))
+                role = next((r_ for ws_, r_ in UNK_WORDS if _tok & ws_), None)
+                if role:
+                    unk[m["name"][pm.start(1):].upper()] = role
+            if role:
+                Vs, Ts = coll[role]
+                Ts.append(T + sum(len(x) for x in Vs)); Vs.append(Vw)
+            if not m["renderable"] or not m["visible"] or m["lodIn"] > 0 or skip_mesh.match(m["name"]) or not len(T):
+                n_skip += 1; continue
+            fn = np.cross(Vw[T[:, 1]] - Vw[T[:, 0]], Vw[T[:, 2]] - Vw[T[:, 0]])
+            s = np.einsum("ij,ij->i", fn, Nw[T[:, 0]])
+            agree[0] += int((s > 0).sum()); agree[1] += int((s < 0).sum())
+            mat = k["materials"][m["mat"]]
+            key = f"{os.path.splitext(f)[0]}:{mat['name']}"
+            if key not in mat_info:
+                tx = mat["textures"]; dif = tx.get("txDiffuse"); nrm = tx.get("txNormal")
+                # ksMultilayer (road / grass): the colour comes from the mask-weighted detail layers (ac_build bakes their mean)
+                layers = ({"mask": tx.get("txMask"), **{"detail" + c: tx.get("txDetail" + c) for c in "RGBA"}}
+                          if mat["shader"].startswith("ksMultilayer") else None)
+                # ksPerPixelMultiMap_*Detail with useDetail: AC multiplies txDiffuse (for grass often almost white) by the tiled
+                # txDetail (the green) where the diffuse alpha is
+                # low -> the detail is kept as one layer and ac_build bakes its mean colour, weighted by (1 - diffuse alpha)
+                if (layers is None and "Detail" in mat["shader"] and "_AT" not in mat["shader"] and tx.get("txDetail") and mat["props"].get("useDetail", 0) > 0
+                        and mat["props"].get("detailUVMultiplier", 0) > 0):
+                    layers = {"detailR": tx.get("txDetail")}
+                for t in (dif, nrm, *((layers or {}).values())):
+                    if t and t in k["textures"] and t not in textures:
+                        textures[t] = k["textures"][t]
+                pr = mat["props"]
+                alpha = bool(re.search(r"AT\b|AT_|_AT|Tree|Grass|Alpha", mat["shader"])) or bool(mat["alphaTested"]) or mat["blend"] == 1
+                uvm = pr.get("diffuseMult", 1.0) if "UVMult" in mat["shader"] else 1.0
+                mat_info[key] = dict(shader=mat["shader"], tex=dif if dif in textures else None, norm=nrm if nrm in textures else None,
+                                     alpha=alpha, blend=mat["blend"], uvmult=uvm,
+                                     layers={k_: v_ for k_, v_ in layers.items() if v_ in textures} if layers else None)
+            mi = mat_info[key]
+            U = m["v"]["uv"].astype(np.float64) * mi["uvmult"]
+            U[:, 1] = 1.0 - U[:, 1]
+            g = groups[key]; base = sum(len(x) for x in g["V"])
+            g["V"].append(Vw); g["N"].append(Nw); g["U"].append(U); g["T"].append(T + base); g["n"] += 1
+            n_mesh += 1
+        log(f"  {f}: {len(k['meshes'])} meshes, {len(k['textures'])} textures")
+    log(f"winding check: {agree[0]} triangles agree with their normals, {agree[1]} disagree")
+    FLIP = agree[1] > agree[0]
+    vis = {}
+    for name, g in groups.items():
+        T = np.vstack(g["T"])
+        mi = mat_info[name]
+        vis[name] = dict(V=np.vstack(g["V"]).astype(np.float32), N=np.vstack(g["N"]).astype(np.float32), U=np.vstack(g["U"]).astype(np.float32),
+                         T=(T[:, ::-1] if FLIP else T).astype(np.int32), tex_name=mi["tex"], norm_name=mi["norm"], alpha=mi["alpha"],
+                         shader=mi["shader"], n_obj=g["n"], blend=mi["blend"], layers=mi["layers"])
+    pickle.dump(vis, open(os.path.join(OUT, "visual.pkl"), "wb"), protocol=4)
+    pickle.dump(textures, open(os.path.join(OUT, "textures.pkl"), "wb"), protocol=4)
+    log(f"scenery: {n_mesh} meshes ({n_skip} skipped), {len(vis)} materials, {sum(len(v['T']) for v in vis.values())} triangles, "
+        f"{len(textures)} textures ({sum(len(b) for b in textures.values()) / 1e6:.0f} MB)" + ("; winding flipped" if FLIP else ""))
+    collo = {}
+    for kk, (Vs, Ts) in coll.items():
+        T = np.vstack(Ts)
+        collo[kk] = (np.vstack(Vs).astype(np.float32), (T[:, ::-1] if FLIP else T).astype(np.int32))
+    pickle.dump(collo, open(os.path.join(OUT, "coll.pkl"), "wb"), protocol=4)
+    log("collision: " + ", ".join(f"{k} {len(t)} tris" for k, (v, t) in collo.items()))
+    if unk:
+        log(f"collision: surface keys not in surfaces.ini, taken by name: {unk}")
+    for need in ("asphalt", "walls"):
+        if need not in collo:
+            log(f"WARNING: no '{need}' physics meshes found - check surfaces.ini keys / mesh names")
+
+    ai_dir = first(os.path.join(SRC, LAYOUT, "ai") if LAYOUT else None, os.path.join(SRC, "ai"))
+    fast = first(os.path.join(ai_dir, "fast_lane.ai")) if ai_dir else None
+    pit = first(os.path.join(ai_dir, "pit_lane.ai")) if ai_dir else None
+    if not fast:
+        raise SystemExit("no ai/fast_lane.ai: the converter needs AC's AI line (racing line, track edges, speeds)")
+    if not pit:
+        raise SystemExit("no ai/pit_lane.ai: the converter needs AC's pit lane AI line")
+
+    def dpos(n):
+        W = dummies[n]
+        return kn5x.to_unity(W[3, :3]), kn5x.to_unity(W[2, :3])
+
+    race = dict(fast=ai_edges(fast), pit=ai_edges(pit))
+    race["stalls"] = [dpos(f"AC_PIT_{i}") for i in range(200) if f"AC_PIT_{i}" in dummies]
+    race["grid"] = [dpos(f"AC_START_{i}") for i in range(200) if f"AC_START_{i}" in dummies]
+    if "AC_TIME_0_L" in dummies and "AC_TIME_0_R" in dummies:
+        race["sf"] = (dpos("AC_TIME_0_L")[0], dpos("AC_TIME_0_R")[0])
+    else:
+        log("no AC_TIME_0_L/R: start / finish = the AI line's first point")
+        race["sf"] = (race["fast"]["left"][0], race["fast"]["right"][0])
+    if not race["stalls"]:
+        raise SystemExit("no AC_PIT_n markers: no pit stalls")
+    pickle.dump(race, open(os.path.join(OUT, "race.pkl"), "wb"), protocol=4)
+    fa, pi = race["fast"], race["pit"]
+    seg = np.linalg.norm(np.diff(fa["mid"], axis=0), axis=1)
+    log(f"racing line: {len(fa['mid'])} points, {seg.sum():.0f} m, width L {np.median(fa['sideL']):.1f} / R {np.median(fa['sideR']):.1f} m, "
+        f"speeds {fa['speed'].min():.1f}..{fa['speed'].max():.1f} m/s")
+    log(f"pit lane: {len(pi['mid'])} points, {np.linalg.norm(np.diff(pi['mid'], axis=0), axis=1).sum():.0f} m; "
+        f"stalls {len(race['stalls'])}, grid {len(race['grid'])}")

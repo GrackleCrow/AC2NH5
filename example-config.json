@@ -1,0 +1,24 @@
+{
+  "key": "mytrack",
+  "src": "~/ac-tracks/my_track",
+  "layout": "",
+  "package": "MyTrack_Heat5",
+  "name": "My Track - Full Circuit",
+  "short_name": "My Track",
+  "full_name": "My Track - Full Circuit",
+  "location": "City, Country",
+  "length_mi": "2.10",
+  "attendance": [15000, 30000],
+  "stalls": 40,
+  "ai_pace": 1.0,
+  "lap": {"cup": 75.0},
+  "events": {
+    "Cup": ["My Track 150", 71, "25 50 0"],
+    "Xfinity17": ["My Track 120", 57, "20 40 0"],
+    "Truck17": ["My Track 100", 48, "15 30 0"]
+  },
+  "hours": "12 13 14 14.5 15",
+  "skies": "0 1 0 0 1",
+  "skip_files": "^(heli_|blimp|bal_|airliner|crowds|groove)",
+  "credits": "Track: its Assetto Corsa authors. Converted with AC2NH5."
+}

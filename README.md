@@ -11,7 +11,8 @@ America, which it reads from your installed copy of the game. This repository co
 
 ## Status
 
-Beta. Two tracks have been converted and driven in the game so far: Lime Rock Park and Brands Hatch Indy. Expect to adjust some
+Beta. Two tracks have been converted and driven in the game so far: [Lime Rock Park](https://www.assettoworld.com/track/lime-rock-park-full-circuit)
+by Reboot Team, and Brands Hatch Indy, which comes with Assetto Corsa. Expect to adjust some
 settings for a new track, mostly around pit road. It is developed and tested on Linux
 with the game running through Proton. The Windows version has been tested under Wine, but **not yet on a real Windows PC**.
 

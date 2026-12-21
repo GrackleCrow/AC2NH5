@@ -8,6 +8,7 @@ usage: python ac2nh5.py STEP tracks/<key>.json
   all          extract + build + package
   install      copy the package into the game (game closed)
   uninstall    remove those files again
+  paths        (instead of a config) show which folders were found
 """
 import os, sys, json, shutil, subprocess
 
@@ -98,7 +99,13 @@ def uninstall(cfg):
 
 
 def main():
+    if sys.argv[1:2] == ["--build-scene"]:           # the ready-to-run download has no separate ac_build.py to start
+        sys.argv = sys.argv[1:]
+        import ac_build                              # noqa: F401  (runs the build)
+        return
     args = [a for a in sys.argv[1:] if a != "--group"]
+    if args == ["paths"]:
+        return paths.show()
     if len(args) < 2:
         print(__doc__); sys.exit(2)
     if not paths.WINDOWS:
@@ -130,7 +137,8 @@ def main():
             tmp = os.path.join(cfg["cache"], "config.json")
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(cfg, f)
-            subprocess.run([sys.executable, "-I", "-u", "-X", "utf8", os.path.join(HERE, "ac_build.py"), tmp], check=True)
+            if subprocess.run(paths.worker("ac_build.py", tmp)).returncode:
+                sys.exit("build failed - see the lines above")
         elif s == "package":
             if not os.path.isfile(os.path.join(cfg["cache"], cfg["key"] + ".sab")):
                 sys.exit("nothing to package: run build first")

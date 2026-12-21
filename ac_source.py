@@ -4,8 +4,7 @@ Archives are unpacked into their own empty folder and only read - nothing inside
 import os, re, json, shutil, zipfile
 import paths
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-TRACKS_CFG = os.path.join(HERE, "tracks")
+TRACKS_CFG = paths.TRACKS_CFG
 ARCHIVES = (".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".xz", ".bz2")
 SERIES = [("Cup", "Cup"), ("Xfinity17", "Xfinity"), ("Truck17", "Truck")]
 

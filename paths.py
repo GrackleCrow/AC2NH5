@@ -3,8 +3,22 @@ NH5_DIR / AC_DIR / AC2NH5_CACHE, or in the settings file (python paths.py shows 
 import os, re, sys, json, shutil, subprocess
 
 WINDOWS = os.name == "nt"
+FROZEN = getattr(sys, "frozen", False)               # the ready-to-run download (PyInstaller), not the source
+HERE = os.path.dirname(os.path.abspath(__file__))
 HOME = os.path.expanduser("~")
 SETTINGS = os.path.join(os.environ.get("APPDATA", HOME), "AC2NH5", "settings.json") if WINDOWS else os.path.join(HOME, ".config", "ac2nh5.json")
+
+# track configs: next to the source, or in the user's folders for the ready-to-run download (a new version keeps them)
+TRACKS_CFG = (os.path.join(HERE, "tracks") if not FROZEN else
+              os.path.join(os.path.dirname(SETTINGS), "tracks") if WINDOWS else os.path.join(HOME, ".local", "share", "ac2nh5", "tracks"))
+
+
+def worker(script, *args):
+    """the command that runs ac2nh5.py / ac_build.py in its own process"""
+    if FROZEN:
+        exe = os.path.join(os.path.dirname(sys.executable), "ac2nh5-cli" + (".exe" if WINDOWS else ""))
+        return [exe, *(["--build-scene"] if script == "ac_build.py" else []), *args]
+    return [sys.executable, "-I", "-u", "-X", "utf8", os.path.join(HERE, script), *args]
 
 
 def settings():
@@ -24,7 +38,12 @@ def save_settings(d):
 
 def run(cmd):
     """run a helper program without a console window; its output as text"""
-    return subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+    env = dict(os.environ)
+    if FROZEN and not WINDOWS:                       # system programs need the system's libraries, not the download's
+        env.pop("LD_LIBRARY_PATH", None)
+        if "LD_LIBRARY_PATH_ORIG" in env:
+            env["LD_LIBRARY_PATH"] = env["LD_LIBRARY_PATH_ORIG"]
+    return subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
                           creationflags=subprocess.CREATE_NO_WINDOW if WINDOWS else 0)
 
 
@@ -94,8 +113,12 @@ def game_running():
     return False
 
 
-if __name__ == "__main__":
+def show():
     print(f"settings file : {SETTINGS}{'' if os.path.exists(SETTINGS) else ' (not there: defaults)'}\n"
           f"NASCAR Heat 5 : {game()}\n  donor track : {'found' if os.path.isfile(os.path.join(tracks(), 'roadamerica.sab')) else 'MISSING roadamerica.sab'}\n"
           f"AC tracks     : {ac_tracks()}{'' if os.path.isdir(ac_tracks()) else ' (not found)'}\n"
-          f"work folder   : {cache_root()}\n7-Zip         : {seven_zip() or 'not found (only .zip archives and folders work)'}\npython        : {sys.version.split()[0]}")
+          f"work folder   : {cache_root()}\ntrack configs : {TRACKS_CFG}\n7-Zip         : {seven_zip() or 'not found (only .zip archives and folders work)'}\npython        : {sys.version.split()[0]}")
+
+
+if __name__ == "__main__":
+    show()

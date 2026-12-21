@@ -18,3 +18,5 @@ tracks/*
 *.7z
 *.rar
 package/
+build/
+dist/

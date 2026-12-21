@@ -7,7 +7,6 @@ from PIL import Image, ImageDraw, ImageFont
 
 import paths
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 REL_TRACKS = os.path.join("NASCARHeat5_Data", "StreamingAssets", "PC", "AssetBundles", "Tracks")
 FONTS = ("/usr/share/fonts/noto/NotoSans-BlackItalic.ttf", "/usr/share/fonts/noto/NotoSans-BoldItalic.ttf",
          "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf", "/usr/share/fonts/TTF/DejaVuSans-BoldOblique.ttf",
@@ -293,7 +292,7 @@ def own_picture(p):
     """config "logo" / "event_logo": a path, relative ones start in tracks/"""
     if not p:
         return None
-    p = p if os.path.isabs(p) else os.path.join(HERE, "tracks", p)
+    p = p if os.path.isabs(p) else os.path.join(paths.TRACKS_CFG, p)
     if not os.path.isfile(p):
         raise SystemExit(f"config: picture not found: {p}")
     return p

@@ -1,0 +1,35 @@
+# Builds the ready-to-run downloads for Windows and Linux. Start it by hand (Actions > Build downloads); the files appear on the run's page.
+name: Build downloads
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - {os: windows-latest, name: Windows}
+          - {os: ubuntu-22.04, name: Linux}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller
+      - run: pyinstaller --noconfirm ac2nh5.spec
+      - name: It starts, and FMOD is not in it
+        shell: bash
+        run: |
+          dist/AC2NH5/ac2nh5-cli paths
+          test -z "$(find dist -iname '*fmod*')"
+      - name: Pack (Linux)
+        if: matrix.name == 'Linux'
+        run: tar -czf AC2NH5-Linux.tar.gz -C dist AC2NH5
+      - name: Pack (Windows)
+        if: matrix.name == 'Windows'
+        run: Compress-Archive -Path dist/AC2NH5 -DestinationPath AC2NH5-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AC2NH5-${{ matrix.name }}
+          path: AC2NH5-${{ matrix.name }}.*

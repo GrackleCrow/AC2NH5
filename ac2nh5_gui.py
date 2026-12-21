@@ -330,12 +330,13 @@ class Main(QWidget):
         self.say(msg); self.add_log(f"\n=== {step} {c['key']}  {datetime.datetime.now():%H:%M:%S}")
         self.cur_step = step
         self.stopped = False
-        p = self.proc = QProcess(self); p.setProcessChannelMode(QProcess.MergedChannels); p.setWorkingDirectory(HERE)
+        p = self.proc = QProcess(self); p.setProcessChannelMode(QProcess.MergedChannels); p.setWorkingDirectory(c["cache"])
         p.readyReadStandardOutput.connect(lambda p=p: self.add_log(bytes(p.readAllStandardOutput()).decode(errors="replace").rstrip("\n")))
         p.finished.connect(lambda code, st, p=p: self.step_done(p, code, st))
         p.errorOccurred.connect(lambda err, p=p: err == QProcess.FailedToStart and self.step_done(p, -1, None))
         # --group: the step and its own children (ac_build) form one process group, so Stop ends all of them
-        p.start(sys.executable, ["-I", "-u", "-X", "utf8", os.path.join(HERE, "ac2nh5.py"), step, cpath, "--group"])
+        cmd = paths.worker("ac2nh5.py", step, cpath, "--group")
+        p.start(cmd[0], cmd[1:])
         self.update_buttons()
 
     def step_done(self, p, code, status):

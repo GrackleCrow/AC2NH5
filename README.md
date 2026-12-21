@@ -21,11 +21,22 @@ Proton. The code has Windows paths too, but **Windows has not been tested**.
 - In the game: **H5 Core** or **H5 Track Loader**, and [H5 Track Extras](https://github.com/GrackleCrow/H5TrackExtras) from its releases page.
   Without Track Extras the AI drives into the pit wall, and the early builds included in some track packages can't prevent that.
   These are separate mods and are not included here.
-- Python 3.10 or newer
+- Python 3.10 or newer, only if you run it from source
 - About 8 GB of free memory and 2 GB of disk space per track
 - 7-Zip for archives other than `.zip`
 
-## Set up
+## Download and run
+
+1. Get the latest file from the [releases page](https://github.com/GrackleCrow/AC2NH5/releases): `AC2NH5-Windows.zip` or `AC2NH5-Linux.tar.gz`.
+2. Unpack it. Keep the files together in their folder.
+3. Start `AC2NH5.exe` on Windows or `AC2NH5` on Linux.
+
+You don't need Python for this. The Windows file isn't signed, so Windows may show a warning the first time.
+
+Your track settings are kept in `%APPDATA%\AC2NH5\tracks` on Windows and `~/.local/share/ac2nh5/tracks` on Linux. `ac2nh5-cli` in the same
+folder takes the commands shown further down, for example `ac2nh5-cli paths`.
+
+## Run from source
 
 ```bash
 git clone https://github.com/GrackleCrow/AC2NH5
@@ -43,16 +54,14 @@ On Windows, use `venv\Scripts\python` instead of `venv/bin/python`.
 
 ## Convert a track
 
-```bash
-venv/bin/python ac2nh5_gui.py
-```
+Start the window: `AC2NH5` from the download, or `venv/bin/python ac2nh5_gui.py` from source.
 
 1. Drop a track folder or archive on the window, or double-click a track from your Assetto Corsa install.
 2. Pick the layout and check the names, pit stalls, laps and lap times. The defaults come from the track's own `ui_track.json`.
 3. Press **Convert**. It takes about 15–20 minutes, with a live log.
 4. Close the game and press **Install in NH5**. **Uninstall** removes the files again.
 
-The same from the command line:
+The same from the command line (with the download, use `ac2nh5-cli` instead of `venv/bin/python ac2nh5.py`):
 
 ```bash
 venv/bin/python ac2nh5.py new ~/ac-tracks/my_track       # writes tracks/<key>.json; --layout NAME picks a layout

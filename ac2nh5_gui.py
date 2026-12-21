@@ -331,7 +331,7 @@ class Main(QWidget):
         self.cur_step = step
         self.stopped = False
         p = self.proc = QProcess(self); p.setProcessChannelMode(QProcess.MergedChannels); p.setWorkingDirectory(c["cache"])
-        p.readyReadStandardOutput.connect(lambda p=p: self.add_log(bytes(p.readAllStandardOutput()).decode(errors="replace").rstrip("\n")))
+        p.readyReadStandardOutput.connect(lambda p=p: self.add_log(bytes(p.readAllStandardOutput()).decode(errors="replace").replace("\r", "").rstrip("\n")))
         p.finished.connect(lambda code, st, p=p: self.step_done(p, code, st))
         p.errorOccurred.connect(lambda err, p=p: err == QProcess.FailedToStart and self.step_done(p, -1, None))
         # --group: the step and its own children (ac_build) form one process group, so Stop ends all of them
@@ -342,7 +342,7 @@ class Main(QWidget):
     def step_done(self, p, code, status):
         if p is not self.proc:
             return
-        self.add_log(bytes(p.readAllStandardOutput()).decode(errors="replace").rstrip("\n"))
+        self.add_log(bytes(p.readAllStandardOutput()).decode(errors="replace").replace("\r", "").rstrip("\n"))
         step = self.cur_step
         if self.stopped:
             self.queue = []; self.proc = None; self.say(f"Stopped during {step}."); self.fill_done(); self.update_buttons(); return

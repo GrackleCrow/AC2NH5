@@ -12,15 +12,15 @@ America, which it reads from your installed copy of the game. This repository co
 ## Status
 
 Beta. Two tracks have been converted and driven in the game so far: Lime Rock Park and Brands Hatch Indy. Expect to adjust some
-settings for a new track, mostly around pit road. It is developed and tested on Linux with the game running through
-Proton. The code has Windows paths too, but **Windows has not been tested**.
+settings for a new track, mostly around pit road. It is developed and tested on Linux
+with the game running through Proton. The Windows version has been tested under Wine, but **not yet on a real Windows PC**.
 
 ## What you need
 
 - NASCAR Heat 5 (PC, Steam)
 - In the game: **H5 Core** or **H5 Track Loader**, and [H5 Track Extras](https://github.com/GrackleCrow/H5TrackExtras) from its releases page.
   Without Track Extras the AI drives into the pit wall, and the early builds included in some track packages can't prevent that.
-  These are separate mods and are not included here.
+  These are separate mods and are not included here. Get H5 Core from the [NASCAR Heat Modding Discord](https://discord.gg/nascar-heat-5-modding-1543811899009794070).
 - Python 3.10 or newer, only if you run it from source
 - About 8 GB of free memory and 2 GB of disk space per track
 - 7-Zip for archives other than `.zip`

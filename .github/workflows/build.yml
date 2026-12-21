@@ -23,6 +23,13 @@ jobs:
         run: |
           dist/AC2NH5/ac2nh5-cli paths
           test -z "$(find dist -iname '*fmod*')"
+      - name: The window opens (Linux)
+        if: matrix.name == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy xvfb libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+          code=0; QT_QPA_PLATFORM=xcb xvfb-run -a timeout 10 dist/AC2NH5/AC2NH5 || code=$?
+          test "$code" = 124        # still open after 10 seconds
       - name: Pack (Linux)
         if: matrix.name == 'Linux'
         run: tar -czf AC2NH5-Linux.tar.gz -C dist AC2NH5

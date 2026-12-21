@@ -59,7 +59,7 @@ def slot_lines(cfg):
         slot += [("max_cars", str(int(cfg["max_cars"])))]
     if cfg.get("hours"):
         slot += [("hours", cfg["hours"]), ("skies", cfg.get("skies", "0 1 0 0 1"))]
-    # H5 Track Extras 1.2 applies the ai.* lines. One pit lane, its side and offset from the build (Road America: -1 = right)
+    # H5 Track Extras applies the ai.* lines. One pit lane, its side and offset from the build (Road America: -1 = right)
     slot += [("ai.pit_side", str(built.get("pit_side", -1))), ("ai.pit_offset1", f"{built.get('pit_offset1', 2):g}"), ("ai.pitlane_cnt1", "1"),
              ("ai.force_lane1_entry", "-1000000"),
              # after the pits the AI is held at (half width - this) on the pit side: 0 can put the right wheels on the grass.
@@ -309,7 +309,8 @@ def run(cfg, pkg, log=print):
     make_outline(bundle, os.path.join(ui, "outline.png"))
     with open(os.path.join(ui, "slot.txt"), "w", encoding="utf-8", newline="\r\n") as f:
         f.write(f"# Own-slot track: {cfg['name']}, converted from Assetto Corsa by AC2NH5 ({key}).\n"
-                "# Needs H5 Core or H5 Track Loader, and H5 Track Extras 1.2 or newer for the ai.* lines.\n")
+                "# Needs H5 Core or H5 Track Loader, and H5 Track Extras for the ai.* lines:\n"
+                "# https://github.com/GrackleCrow/H5TrackExtras\n")
         for k, v in slot_lines(cfg):
             f.write(f"{k} = {v}\n")
     shot = picture(cfg, "preview.png")
@@ -333,7 +334,8 @@ def run(cfg, pkg, log=print):
 DO NOT SHARE this package without the permission of the Assetto Corsa track's author. It also contains parts of NASCAR Heat 5's own
 Road America, read from your copy of the game.
 
-NEEDS      H5 Core or H5 Track Loader, and H5 Track Extras 1.2 or newer (without it the AI drives into the pit wall)
+NEEDS      H5 Core or H5 Track Loader, and H5 Track Extras (without it the AI drives into the pit wall):
+           https://github.com/GrackleCrow/H5TrackExtras
 INSTALL    python ac2nh5.py install tracks/{key}.json, or copy the contents of files into the NASCAR Heat 5 folder (game closed)
 UNINSTALL  python ac2nh5.py uninstall tracks/{key}.json, or delete {key}.sab and {key}_ui from the game's Tracks folder
 CREDITS    {cfg.get('credits', 'Track: its Assetto Corsa authors. Converted with AC2NH5.')}

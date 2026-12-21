@@ -83,7 +83,7 @@ class Main(QWidget):
         self.loc = QLineEdit(); f.addRow("Location", self.loc)
         self.key = QLineEdit(); self.key.setToolTip("file name of the track in the game (letters / digits)"); f.addRow("Key", self.key)
         self.stalls = QSpinBox(); self.stalls.setRange(1, 40)
-        self.stalls.setToolTip("pit stalls (AC pit boxes, max 40). Under 40 caps the field - needs H5 Track Extras 1.2"); f.addRow("Pit stalls", self.stalls)
+        self.stalls.setToolTip("pit stalls (AC pit boxes, max 40). Under 40 caps the field - needs H5 Track Extras"); f.addRow("Pit stalls", self.stalls)
         self.pace = QDoubleSpinBox(); self.pace.setRange(0.8, 1.2); self.pace.setSingleStep(0.01); self.pace.setDecimals(2)
         self.pace.setToolTip("AI lap time multiplier: 0.96 = 4 % faster"); f.addRow("AI lap time ×", self.pace)
         grid = QGridLayout(); grid.addWidget(QLabel("Race name"), 0, 1); grid.addWidget(QLabel("Laps"), 0, 2); grid.addWidget(QLabel("Lap time s (blank = AC AI)"), 0, 3)
@@ -351,7 +351,7 @@ class Main(QWidget):
             self.fill_done(); self.update_buttons(); return
         if not self.queue:
             done = {"package": "Converted. Press 'Install in NH5' (game closed). It shows in the Cup, Xfinity and Truck track lists"
-                               + (f"; {self.cur_cfg['stalls']} stalls need H5 Track Extras 1.2." if self.cur_cfg.get("max_cars") else "."),
+                               + (f"; {self.cur_cfg['stalls']} stalls need H5 Track Extras." if self.cur_cfg.get("max_cars") else "."),
                     "install": "Installed - start NASCAR Heat 5 and look for it in the track lists.",
                     "uninstall": "Uninstalled."}
             self.say(done.get(step, "Done."))

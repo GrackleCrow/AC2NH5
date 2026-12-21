@@ -18,7 +18,8 @@ Proton. The code has Windows paths too, but **Windows has not been tested**.
 ## What you need
 
 - NASCAR Heat 5 (PC, Steam)
-- In the game: **H5 Core** or **H5 Track Loader**, and **H5 Track Extras 1.2** or newer. Without Track Extras the AI drives into the pit wall.
+- In the game: **H5 Core** or **H5 Track Loader**, and [H5 Track Extras](https://github.com/GrackleCrow/H5TrackExtras) from its releases page.
+  Without Track Extras the AI drives into the pit wall, and the early builds included in some track packages can't prevent that.
   These are separate mods and are not included here.
 - Python 3.10 or newer
 - About 8 GB of free memory and 2 GB of disk space per track

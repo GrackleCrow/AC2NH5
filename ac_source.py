@@ -171,7 +171,7 @@ def default_config(src, lay, ui, cache_root=None):
         "version": "0.1.0-beta",
     }
     if stalls < 40:
-        cfg["max_cars"] = stalls                                 # needs H5 Track Extras 1.2 (field cap)
+        cfg["max_cars"] = stalls                                 # needs H5 Track Extras (field cap)
     if mi:
         cfg["length_mi"] = f"{mi:.2f}"
     return cfg

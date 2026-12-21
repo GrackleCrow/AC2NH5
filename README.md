@@ -11,9 +11,9 @@ America, which it reads from your installed copy of the game. This repository co
 
 ## Status
 
-Beta. Two tracks have been converted and driven in the game so far: [Lime Rock Park](https://www.assettoworld.com/track/lime-rock-park-full-circuit)
-by Reboot Team, and Brands Hatch Indy, which comes with Assetto Corsa. Expect to adjust some
-settings for a new track, mostly around pit road. It is developed and tested on Linux
+Beta. Three tracks have been converted and driven in the game so far: [Lime Rock Park](https://www.assettoworld.com/track/lime-rock-park-full-circuit)
+by Reboot Team, Brands Hatch Indy, which comes with Assetto Corsa, and [17 Mile Drive](https://www.assettoworld.com/track/17-mile-drive-loop) by
+StreetLap, a 14 km public road without a pit road. Expect to adjust some settings for a new track, mostly around pit road. It is developed and tested on Linux
 with the game running through Proton. The Windows version has been tested under Wine, but **not yet on a real Windows PC**.
 
 ## What you need
@@ -33,6 +33,15 @@ with the game running through Proton. The Windows version has been tested under 
 3. Start `AC2NH5.exe` on Windows or `AC2NH5` on Linux.
 
 You don't need Python for this. The Windows file isn't signed, so Windows may show a warning the first time.
+
+### With an AI assistant
+
+`AC2NH5-LLM-Windows.zip` and `AC2NH5-LLM-Linux.tar.gz` are for an AI assistant that can run commands on your computer, such as Claude Code. They contain the
+command line version, its source code, and a skill with everything we learned from converting and test-driving tracks: the workflow, all settings, the
+rules of the game's engine, and which fix belongs to which problem. Unpack the `ac2nh5` folder into `~/.claude/skills/`, or tell your assistant to read
+its `SKILL.md`. You still do the test drives: the assistant can't see the game.
+
+## Settings folder and commands
 
 Your track settings are kept in `%APPDATA%\AC2NH5\tracks` on Windows and `~/.local/share/ac2nh5/tracks` on Linux. `ac2nh5-cli` in the same
 folder takes the commands shown further down, for example `ac2nh5-cli paths`.
@@ -67,15 +76,19 @@ The same from the command line (with the download, use `ac2nh5-cli` instead of `
 ```bash
 venv/bin/python ac2nh5.py new ~/ac-tracks/my_track       # writes tracks/<key>.json; --layout NAME picks a layout
 venv/bin/python ac2nh5.py all tracks/<key>.json          # extract + build + package
+venv/bin/python ac2nh5.py check tracks/<key>.json        # tests the result against the rules of the game's physics
+venv/bin/python ac2nh5.py map tracks/<key>.json          # draws pit road from above
 venv/bin/python ac2nh5.py install tracks/<key>.json      # game closed
 venv/bin/python ac2nh5.py uninstall tracks/<key>.json
+venv/bin/python ac2nh5.py log                            # the important lines of the game's last log
 ```
 
 ## What the Assetto Corsa track needs
 
 - Readable `.kn5` files. Encrypted ones are skipped; this tool never decrypts anything.
-- `ai/fast_lane.ai` and `ai/pit_lane.ai` for the layout
-- `AC_PIT_n` markers for the pit stalls. `AC_TIME_0_L` / `AC_TIME_0_R` are used for start/finish when present.
+- `ai/fast_lane.ai` for the layout
+- `ai/pit_lane.ai` and `AC_PIT_n` markers for the pit stalls. Without a pit lane file, a pit road is built beside a straight.
+- `AC_TIME_0_L` / `AC_TIME_0_R` are used for start/finish when present.
 - Physics meshes with Assetto Corsa's usual names (`1ROAD`, `1KERB`, `1GRASS`, `1WALL`, …)
 
 ## Settings
@@ -86,6 +99,8 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 |---|---|---|
 | `lap` | AC's AI lap | target lap in seconds for `cup`, `xfinity`, `truck` (practice goal and AI speed) |
 | `ai_pace` | 1.0 | multiplies those lap times; 0.96 makes the AI 4 % faster |
+| `ai_line` | on without a pit lane file | computes the AI's racing line and speeds, for tracks whose AI lap is slow or too close to the edge. `true`, or `{"margin": 2.1, "lat_g": 1.4}` |
+| `pit_site` | found by itself | where to build a missing pit road: `[start, length, "left"]` in metres along the lap |
 | `stalls`, `max_cars` | the track's pit boxes, up to 40 | pit stalls, and the field size for a track with fewer than 40 |
 | `restart_m` | 70 % of the straight, 40–105 | where the leader goes green, in metres before the line |
 | `pit_edge` | 3.8 | metres of tarmac kept on each side of the pit lane's middle |
@@ -103,6 +118,8 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 |---|---|
 | `ac_source.py` | finds the track in a folder or archive, writes its config |
 | `ac_extract.py`, `kn5x.py` | reads the models, AI lines and markers |
+| `ac_pit.py`, `ac_line.py` | builds a missing pit road, computes an AI line |
+| `ac_check.py` | checks, pit road map, game log |
 | `ac_build.py`, `unity_write.py`, `dds_tex.py` | builds the Heat 5 scene (`.sab`) |
 | `ac_package.py` | maps, track outline, pictures and `slot.txt` |
 | `ac2nh5.py`, `ac2nh5_gui.py`, `paths.py` | commands, window, finding the game |
@@ -120,7 +137,7 @@ Heat 5 has for pit lanes, stalls and start/finish lines. Breaking one usually gi
 
 By GrackleCrow, under the [MIT licence](LICENSE). It covers this code only, not the tracks you convert or anything from the games.
 Built on [UnityPy](https://github.com/K0lb3/UnityPy), [etcpak](https://github.com/K0lb3/etcpak),
-[texture2ddecoder](https://github.com/K0lb3/texture2ddecoder), NumPy, Pillow and Qt for Python (LGPLv3). They are installed separately
+[texture2ddecoder](https://github.com/K0lb3/texture2ddecoder), NumPy, SciPy, Pillow and Qt for Python (LGPLv3). They are installed separately
 and keep their own licences.
 
 This is a fan project. It isn't affiliated with or endorsed by NASCAR, the makers of NASCAR Heat 5, or Kunos Simulazioni.

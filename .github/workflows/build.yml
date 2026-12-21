@@ -22,6 +22,12 @@ jobs:
         shell: bash
         run: |
           dist/AC2NH5/ac2nh5-cli paths
+          dist/llm/ac2nh5/cli/ac2nh5-cli paths
+          dist/llm/ac2nh5/cli/ac2nh5-cli version
+          python dist/llm/ac2nh5/source/ac2nh5.py version
+          rm -rf dist/llm/ac2nh5/source/__pycache__
+          test -f dist/llm/ac2nh5/SKILL.md
+          test -z "$(find dist/llm -iname '*pyside*')"
           test -z "$(find dist -iname '*fmod*')"
       - name: The window opens (Linux)
         if: matrix.name == 'Linux'
@@ -32,11 +38,17 @@ jobs:
           test "$code" = 124        # still open after 10 seconds
       - name: Pack (Linux)
         if: matrix.name == 'Linux'
-        run: tar -czf AC2NH5-Linux.tar.gz -C dist AC2NH5
+        run: |
+          tar -czf AC2NH5-Linux.tar.gz -C dist AC2NH5
+          tar -czf AC2NH5-LLM-Linux.tar.gz -C dist/llm ac2nh5
       - name: Pack (Windows)
         if: matrix.name == 'Windows'
-        run: Compress-Archive -Path dist/AC2NH5 -DestinationPath AC2NH5-Windows.zip
+        run: |
+          Compress-Archive -Path dist/AC2NH5 -DestinationPath AC2NH5-Windows.zip
+          Compress-Archive -Path dist/llm/ac2nh5 -DestinationPath AC2NH5-LLM-Windows.zip
       - uses: actions/upload-artifact@v4
         with:
           name: AC2NH5-${{ matrix.name }}
-          path: AC2NH5-${{ matrix.name }}.*
+          path: |
+            AC2NH5-${{ matrix.name }}.*
+            AC2NH5-LLM-${{ matrix.name }}.*

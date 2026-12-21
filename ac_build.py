@@ -102,6 +102,11 @@ race = pickle.load(open(CACHE + "/race.pkl", "rb"))
 # painted pit boxes behind a barrier: stall_shift_out moves the cars away from the lane into the boxes; pit_barrier_out /
 # pit_barrier_along drop the wall collision in between (hide the barrier's own mesh with skip_meshes)
 STALL_SHIFT_OUT = float(cfg.get("stall_shift_out", 0.0))
+# stall 0 = the box nearest the pit exit, like every stock track (the player gets a front one; without a pace car stall the game puts the
+# pace car 10 m ahead of stall 0, which is on top of another car when the numbers run the other way)
+_pk = [int(np.argmin(np.linalg.norm((race["pit"]["mid"] - np.asarray(s_[0]))[:, [0, 2]], axis=1))) for s_ in race["stalls"]]
+if len(_pk) > 1 and _pk[-1] > _pk[0]:
+    race["stalls"] = list(race["stalls"])[::-1]; log("stalls: numbered from the pit entry -> turned round, stall 0 at the pit exit")
 if cfg.get("pit_barrier_out") and "walls" in coll:
     _sp = np.array([s_[0] for s_ in race["stalls"]]); _pm0 = race["pit"]["mid"]
     _ra = _sp[-1] - _sp[0]; _ra[1] = 0; _ra /= np.linalg.norm(_ra)
@@ -223,7 +228,15 @@ METAL = re.compile(r"Metal|Steel|Guardrail|Galv|Chrome|Armco", re.I)
 ROAD = re.compile(r"ROAD|asphalt|track|rumble|kerb|curb|pit_?lane|rdline|roadlines", re.I)
 CONCRETE = re.compile(r"Concrete|Jersey|Cement|Brick|Wall", re.I)
 GLOSSY = re.compile(r"Vehicle|glass|window|TV_Stuff", re.I)
-SKIP_MAT = re.compile(r"shadow|invisible|groove|skid", re.I)
+# soft shade decals (tree_shade, ao_ground, ...): as cut-outs they would be hard black patches
+SKIP_MAT = re.compile(r"shadow|invisible|groove|skid|tree_?shade|ao_ground|weather_wall", re.I)
+# big tracks (a material spread over more than TILE_FROM m): cut into tiles so the game can skip what is off screen, with a LODGroup
+# (cloned from Road America's) that hides small things far away. (pattern, tile m, hidden beyond ~m at a 60 deg view)
+TILE_FROM = 1500.0
+BIG = float(np.linalg.norm(np.diff(race["fast"]["mid"], axis=0), axis=1).sum()) > 7000.0   # (tested shorter tracks stay as they were)
+TILE_LOD = [(re.compile(r"plant|verge|flower|bush", re.I), 125.0, 260.0), (re.compile(r"trim|kerb|curb|gutter|drain|footpath|sidewalk|window|"
+            r"door|shutter|sign|lamp|metal|bark|post|street_names", re.I), 250.0, 650.0), (re.compile(r""), 250.0, 0.0)]
+tpl_lod = next((o for o in scene.objects.values() if o.type.name == "LODGroup"), None)
 _img = {}
 _tex_done, _norm_done, _spec_done = {}, {}, {}
 
@@ -280,7 +293,7 @@ def get_spec_tex(spec_rgb, smooth_alpha):
     return _spec_done[key]
 
 
-n_obj = n_tri = 0
+n_obj = n_tri = n_lod = 0
 for mat, g in sorted(vis.items()):
     V, N, U, T = g["V"].astype(np.float64), g["N"].astype(np.float64), g["U"].astype(np.float64), g["T"]
     if not len(T) or SKIP_MAT.search(mat) or g.get("blend") == 2:
@@ -372,10 +385,14 @@ for mat, g in sorted(vis.items()):
     md["m_LightmapFlags"] = 4
     mat_o = X.clone(tpl_mat, md)
     # one mesh holds at most 65535 vertices (16-bit indices in Unity 2017): split big groups by triangles
-    order = np.arange(len(T)); chunks = []
+    chunks = []; cuts = [len(T)]; hide = 0.0
+    if BIG and max(np.ptp(V[:, 0]), np.ptp(V[:, 2])) > TILE_FROM:
+        _, tile_, hide = next(x for x in TILE_LOD if x[0].search(mat.split(":", 1)[-1]))
+        ce_ = V[T].mean(1); id_ = np.floor(ce_[:, 0] / tile_).astype(np.int64) * 100003 + np.floor(ce_[:, 2] / tile_).astype(np.int64)
+        od_ = np.argsort(id_, kind="stable"); T = T[od_]; id_ = id_[od_]; cuts = [int(x) for x in np.where(np.diff(id_))[0] + 1] + [len(T)]
     start = 0
     while start < len(T):
-        end = min(len(T), start + 20000)
+        end = min(next(c_ for c_ in cuts if c_ > start), start + 20000)
         while True:
             used = np.unique(T[start:end])
             if len(used) <= 65000 or end - start <= 1000:
@@ -400,6 +417,14 @@ for mat, g in sorted(vis.items()):
         S.save(tr_o, trd)
         mfd.update(m_GameObject=pp(0, go_o.path_id), m_Mesh=pp(SHARED_FID, mesh_o.path_id))
         S.save(mf_o, mfd)
+        if hide and tpl_lod is not None:
+            c0_, c1_ = Vc.min(0), Vc.max(0); sz_ = float((c1_ - c0_).max()); mid_ = (c0_ + c1_) / 2
+            ld_ = S.tree(tpl_lod); ld_o = S.clone(tpl_lod, ld_); lod_ = copy.deepcopy(ld_["m_LODs"][0])
+            lod_["screenRelativeHeight"] = float(min(0.9, sz_ / (2 * (hide + sz_ / 2) * 0.577))); lod_["fadeTransitionWidth"] = 0.0
+            lod_["renderers"] = [dict(renderer=pp(0, mr_o.path_id))]
+            ld_.update(m_GameObject=pp(0, go_o.path_id), m_LocalReferencePoint=dict(x=float(mid_[0]), y=float(mid_[1]), z=float(mid_[2])), m_Size=sz_,
+                       m_FadeMode=0, m_AnimateCrossFading=False, m_LODs=[lod_], m_Enabled=True)
+            S.save(ld_o, ld_); god["m_Component"].append(dict(component=pp(0, ld_o.path_id))); S.save(go_o, god); n_lod += 1
         mrd.update(m_GameObject=pp(0, go_o.path_id), m_Materials=[pp(SHARED_FID, mat_o.path_id)], m_Enabled=1,
                    m_CastShadows=0 if alpha and re.search(r"grass|edge", mat, re.I) else 1,
                    m_ReceiveShadows=1, m_LightmapIndex=65535, m_LightmapIndexDynamic=65535,
@@ -413,7 +438,7 @@ for mat, g in sorted(vis.items()):
     n_tri += len(T)
 S.save(parent, parent_d)
 _img.clear()
-log(f"AC scenery: {n_obj} objects, {n_tri} triangles, {len(_tex_done)} albedo + {len([x for x in _norm_done.values() if x])} normal textures")
+log(f"AC scenery: {n_obj} objects ({n_lod} hidden far away), {n_tri} triangles, {len(_tex_done)} albedo + {len([x for x in _norm_done.values() if x])} normal textures")
 
 
 # ---------------------------------------------------------------------------------------------------- 4. racing data
@@ -504,6 +529,18 @@ i0 = int(np.argmin(np.linalg.norm(fa["mid"][:, [0, 2]] - ((sfa + sfb) / 2)[[0, 2
 roll = lambda A: np.roll(A, -i0, axis=0)
 mid, Le, Re = roll(fa["mid"]), roll(fa["left"]), roll(fa["right"])
 want, s_src = resample(mid, cl_step, True)
+# long laps: no more pairs than the longest stock lines (Road America, Mid-Ohio: 1249), packed where
+# the road bends (stock lines are uneven too, 1.2-54 m); LAP_PAIRS_MAX is a tested value, no engine limit was found for the Centerline
+LAP_PAIRS_MAX = int(cfg.get("lap_pairs_max", 1249))
+if len(want) > LAP_PAIRS_MAX:
+    _q = np.arange(0, s_src[-1], 1.0); _xz = interp_line(mid, s_src, _q, True)[:, [0, 2]]
+    _dq = np.roll(_xz, -6, 0) - np.roll(_xz, 6, 0); _hq = np.unwrap(np.arctan2(_dq[:, 0], _dq[:, 1]))
+    _kq = np.abs(np.gradient(_hq)); _kq = np.convolve(np.r_[_kq[-20:], _kq, _kq[:20]], np.ones(41) / 41, "valid")
+    _w = 1.0 + np.minimum(_kq * 60.0, 3.0)                        # up to 4 x denser from ~20 m radius
+    _cw = np.r_[0, np.cumsum(_w)]
+    want = np.interp(np.arange(LAP_PAIRS_MAX) * _cw[-1] / LAP_PAIRS_MAX, _cw, np.r_[_q, s_src[-1]])
+    _dw = np.diff(np.r_[want, s_src[-1]])
+    log(f"Centerline: long lap -> {len(want)} pairs, {_dw.min():.1f} m apart in corners .. {_dw.max():.1f} m on straights")
 Lr, Rr = interp_line(Le, s_src, want, True), interp_line(Re, s_src, want, True)
 P = np.empty((2 * len(Lr), 3)); P[0::2], P[1::2] = Lr, Rr
 if np.sign(np.median(pair_side(P))) != want_cl:
@@ -547,7 +584,8 @@ def _ray(o, d, V, T):
     p_ = np.cross(d, e2); det = np.einsum("ij,ij->i", e1, p_); ok = np.abs(det) > 1e-9
     inv = np.where(ok, 1 / np.where(ok, det, 1), 0); s_ = o - A
     u = np.einsum("ij,ij->i", s_, p_) * inv; q_ = np.cross(s_, e1); v_ = (q_ @ d) * inv; t_ = np.einsum("ij,ij->i", e2, q_) * inv
-    h_ = ok & (u >= 0) & (v_ >= 0) & (u + v_ <= 1) & (t_ > 0)
+    # a ray through a shared edge must hit one of the two triangles
+    h_ = ok & (u >= -1e-6) & (v_ >= -1e-6) & (u + v_ <= 1 + 1e-6) & (t_ > 0)
     return float(t_[h_].min()) if h_.any() else None
 
 
@@ -751,10 +789,15 @@ _li = [int(np.argmin(np.linalg.norm(_cm - x, axis=1))) for x in stw]
 log(f"Centerline index 0 moved to {_start} (start / finish now at {(-_start) % _n}); stalls at lap index {min(_li)}..{max(_li)} "
     f"(span {max(_li) - min(_li)} of {_n}: {'OK' if max(_li) - min(_li) < _n / 2 else 'STILL WRAPS'})")
 put(o_cl, struct.pack("<i", len(CL)) + to_local(CL, Md_cl).astype("<f4").tobytes())
-st = bytearray(struct.pack("<i", len(stw)))
+PACE_AHEAD = 12.2                                                 # Road America's pace car stall: this far ahead of stall 0, same row
+_pace = bool(race.get("new_pit")) and len(stw) > 0                                 # (our own pit road has room there; AC's pit roads: the game's own rule)
+st = bytearray(struct.pack("<i", len(stw) + _pace))
 for i, (pw, fw) in enumerate(zip(stw, fwd)):
     st += struct.pack("<3f3fiiq", *to_local(pw[None], Md_st)[0], *to_local(fw[None], Md_st, vec=True)[0], i, 0,
                       RA_banner[i] if i < len(RA_banner) else 0)
+if _pace:
+    st += struct.pack("<3f3fiiq", *to_local((stw[0] + fwd[0] * PACE_AHEAD)[None], Md_st)[0], *to_local(fwd[0][None], Md_st, vec=True)[0], 1000000, 0, 0)
+    log(f"pace car stall: {PACE_AHEAD} m ahead of stall 0")
 put(o_st, bytes(st))
 
 # PitLine1: AC's pit lane +- PIT_HALF, the stall-side edge out to STALL_GAP m short of the stall points, both edges WALL_CLEAR inside walls
@@ -907,6 +950,7 @@ log(f"AI pit lane: stall 0 is {_l0:.1f} m from the pit line -> with pit_offset1 
     f"{_free(2.0):.1f} m from the nearest wall / parked car; pit_offset1 {pit_offset1:g} -> {_lane1(pit_offset1):+.1f} m, "
     f"{_free(pit_offset1):.1f} m free" + ("" if _free(pit_offset1) >= 1.6 else "  WARNING: tight, the AI may touch it"))
 
+GHOST_MAX = 1400
 # ghost laps: AC's AI speed profile (racing line), time-sampled like Road America's own, lap time per league
 v = roll(fa["speed"]); seg = np.linalg.norm(np.diff(np.r_[mid, mid[:1]], axis=0), axis=1)
 dt = seg / np.maximum((v + np.roll(v, -1)) / 2, 1.0); t_ac = np.r_[0, np.cumsum(dt)]; lap_ac = t_ac[-1]
@@ -922,7 +966,9 @@ for o in mono("MGIGhostData"):
         lap = _lap["xfinity"]
     lap *= AI_PACE
     k = lap / lap_ac
-    n_new = max(2, int(round(lap / (lap_ra / n_)))); step = lap / n_new        # even spacing round the lap, periodic speeds
+    n_new = max(2, int(round(lap / (lap_ra / n_))))
+    # the game holds 2400 frames, then a table of 1500 (frames over 2.5 m apart), and checks neither: a longer ghost lap overwrites its memory
+    n_new = min(n_new, GHOST_MAX); step = lap / n_new        # even spacing round the lap, periodic speeds
     tt = np.linspace(0.0, lap, n_new, endpoint=False)
     Pg = np.stack([np.interp(tt / k, t_ac, mid2[:, j]) for j in range(3)], 1)
     Vg = (np.roll(Pg, -1, 0) - np.roll(Pg, 1, 0)) / (2 * step)
@@ -986,7 +1032,8 @@ for pid, o in scene.objects.items():
     if name.startswith(("WallEntry", "PitEntryWarn")) and _on:
         _found = False
         for zs_ in (1.0, 0.75, 0.5, 0.35, 0.25):
-            for j2 in range(j, len(Mid)):
+            # never as far as the boxes (an entry trigger past the last box: nobody can pit): shorten instead
+            for j2 in range(j, max(j + 1, int(np.searchsorted(LR_s, lr_s0 - 15.0)))):
                 c3, W3, o3 = _place(j2, zs_)
                 if not o3:
                     _moved = LR_s[j2] - LR_s[j]; j, c2, Wn, _on, _zs = j2, c3, W3, 0, zs_; _found = True; break
@@ -999,7 +1046,8 @@ for pid, o in scene.objects.items():
     S.save(scene.objects[tpid], trd)
     log(f"pit box {name}: {('end' if from_end else 'start')} of the pit lane {RA_s[i] if not from_end else RA_s[-1] - RA_s[i]:.0f} m, "
         f"lateral {lat:+.1f} m -> {c2.round(1).tolist()}, size {(_sz * sc).round(1).tolist()}, within 1 m of the racing surface {_on}/81"
-        + (f", slid {_moved:.0f} m along pit road" if _moved else "") + (f", length x{_zs}" if _zs != 1.0 else ""))
+        + (f", slid {_moved:.0f} m along pit road" if _moved else "") + (f", length x{_zs}" if _zs != 1.0 else "")
+        + ("  WARNING: still on the racing surface" if name.startswith(("WallEntry", "PitEntryWarn")) and _on else ""))
 
 # restart / green flag point: the game takes the distance from the object PhysDLLData/FlagOffset to the nearer end of the start /
 # finish line; the leader goes green that far before it. Stock: Road America 105 m, Watkins Glen 51, Sonoma 93, Martinsville 77

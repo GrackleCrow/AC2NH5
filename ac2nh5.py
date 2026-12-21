@@ -3,12 +3,16 @@
 usage: python ac2nh5.py STEP tracks/<key>.json
   new FOLDER   (instead of a config) write tracks/<key>.json for an Assetto Corsa track folder; --layout NAME picks a layout
   extract      AC models / AI lines / markers -> work files in the config's cache folder
-  build        the Heat 5 scene <cache>/<key>.sab, on your game's own Road America (about 15 minutes and 8 GB of memory)
+  build        the Heat 5 scene <cache>/<key>.sab, on your game's own Road America (3-20 minutes and 8 GB of memory)
   package      <cache>/package/<package>: the track's files in game layout
   all          extract + build + package
+  check        test the finished scene against the rules of the game's physics (nothing is started)
+  map          a picture of pit road from above: <cache>/<key>_pits.png
   install      copy the package into the game (game closed)
   uninstall    remove those files again
   paths        (instead of a config) show which folders were found
+  log          (instead of a config, or with one) the important lines of the game's last log
+  version
 """
 import os, sys, json, shutil, subprocess
 
@@ -16,6 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths                                         # noqa: E402
 
+VERSION = "0.1.1"
 MEM = 12_000_000 * 1024                              # the build needs ~8 GB: stop it before the machine runs out (Linux)
 
 
@@ -106,6 +111,11 @@ def main():
     args = [a for a in sys.argv[1:] if a != "--group"]
     if args == ["paths"]:
         return paths.show()
+    if args[:1] == ["version"]:
+        return print("AC2NH5", VERSION)
+    if args == ["log"]:
+        import ac_check
+        return ac_check.show_log()
     if len(args) < 2:
         print(__doc__); sys.exit(2)
     if not paths.WINDOWS:
@@ -130,6 +140,8 @@ def main():
         if s in ("install", "uninstall") and paths.game_running():
             sys.exit("NASCAR Heat 5 is running - close it first")
         if s == "extract":
+            if not os.path.isdir(cfg["src"]):
+                sys.exit(f"the track folder is not there: {cfg['src']} (moved, or a drive that is not connected?)")
             import ac_extract
             ac_extract.run(cfg)
         elif s == "build":
@@ -146,6 +158,18 @@ def main():
                 shutil.rmtree(pkg)                   # our own build output only
             os.makedirs(pkg)
             ac_package.run(cfg, pkg)
+        elif s in ("check", "map"):
+            import ac_check
+            sab = os.path.join(cfg["cache"], cfg["key"] + ".sab")
+            if not os.path.isfile(sab):
+                sys.exit("nothing to look at: run build first")
+            if s == "map":
+                ac_check.pit_map(sab, os.path.join(cfg["cache"], "coll.pkl"), os.path.join(cfg["cache"], cfg["key"] + "_pits.png"))
+            elif ac_check.check(sab, cfg=cfg):
+                sys.exit("do not install this build: see the FAIL lines")
+        elif s == "log":
+            import ac_check
+            ac_check.show_log(cfg["key"])
         elif s == "install":
             install(cfg, pkg)
         elif s == "uninstall":

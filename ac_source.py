@@ -127,7 +127,7 @@ def layouts(src):
         ui = ui or read_json(os.path.join(src, "ui", "ui_track.json"))
         prob = []
         if not os.path.isfile(os.path.join(ai, "pit_lane.ai")):
-            prob.append("no ai/pit_lane.ai (needed for pit road)")
+            prob.append("no ai/pit_lane.ai: a pit road is built beside the track")
         mi = (os.path.join(src, f"models_{lay}.ini") if lay else None)
         if lay and not os.path.isfile(mi) and not os.path.isfile(os.path.join(src, "models.ini")):
             n_kn5 = sum(f.lower().endswith(".kn5") for f in os.listdir(src))
@@ -138,6 +138,7 @@ def layouts(src):
 
 
 def default_config(src, lay, ui, cache_root=None):
+    own_pit = not os.path.isfile(os.path.join(src, lay, "ai", "pit_lane.ai"))      # none in the track: ac_pit builds one, room for 40
     ui = {k: (v if isinstance(v, (str, int, float)) else "") for k, v in (ui or {}).items()}
     name = (str(ui.get("name") or "") or os.path.basename(src.rstrip("/\\")).replace("_", " ")).strip()
     base = name.split(" - ")[0].strip() or name                 # "Lime Rock Park - Full Circuit" -> "Lime Rock Park"
@@ -148,12 +149,12 @@ def default_config(src, lay, ui, cache_root=None):
     while key in taken and key not in own:                     # a stock / other track already has this name
         key = f"ac{k0}"[:24] if n == 1 else f"ac{k0}"[:22] + str(n); n += 1
     mi = length_mi(ui.get("length"))
-    laps = max(10, int(round(150 / mi))) if mi else 60
+    laps = max(5, int(round((150 if mi < 5 else 100) / mi))) if mi else 60
     try:
         pits = int(re.search(r"\d+", str(ui.get("pitboxes", ""))).group(0))
     except Exception:
         pits = 40
-    stalls = max(1, min(40, pits))
+    stalls = 40 if own_pit else max(1, min(40, pits))
     loc = ", ".join(str(x) for x in (ui.get("city"), ui.get("country")) if x)
     cfg = {
         "_note": f"{name} from Assetto Corsa ({os.path.basename(src.rstrip('/' + os.sep))}{', layout ' + lay if lay else ''}). Made with AC2NH5: do not share "
@@ -171,6 +172,8 @@ def default_config(src, lay, ui, cache_root=None):
     }
     if stalls < 40:
         cfg["max_cars"] = stalls                                 # needs H5 Track Extras (field cap)
+    if own_pit:
+        cfg["ai_line"] = True                                    # a road without a pit lane: rarely a racing car's AI lap
     if mi:
         cfg["length_mi"] = f"{mi:.2f}"
     return cfg

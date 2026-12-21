@@ -185,14 +185,14 @@ def run(cfg, log=print):
     pit = first(os.path.join(ai_dir, "pit_lane.ai")) if ai_dir else None
     if not fast:
         raise SystemExit("no ai/fast_lane.ai: the converter needs AC's AI line (racing line, track edges, speeds)")
-    if not pit:
-        raise SystemExit("no ai/pit_lane.ai: the converter needs AC's pit lane AI line")
+    if not pit:                                                 # public roads: ac_pit builds a pit road
+        log("no ai/pit_lane.ai: this track has no pit road -> one is built beside the track (ac_pit)")
 
     def dpos(n):
         W = dummies[n]
         return kn5x.to_unity(W[3, :3]), kn5x.to_unity(W[2, :3])
 
-    race = dict(fast=ai_edges(fast), pit=ai_edges(pit))
+    race = dict(fast=ai_edges(fast), pit=ai_edges(pit) if pit else None)
     race["stalls"] = [dpos(f"AC_PIT_{i}") for i in range(200) if f"AC_PIT_{i}" in dummies]
     race["grid"] = [dpos(f"AC_START_{i}") for i in range(200) if f"AC_START_{i}" in dummies]
     if "AC_TIME_0_L" in dummies and "AC_TIME_0_R" in dummies:
@@ -200,8 +200,18 @@ def run(cfg, log=print):
     else:
         log("no AC_TIME_0_L/R: start / finish = the AI line's first point")
         race["sf"] = (race["fast"]["left"][0], race["fast"]["right"][0])
-    if not race["stalls"]:
+    if not pit:
+        race["stalls"] = []                                     # AC_PIT_n without a pit lane = parking spots on the road
+    elif not race["stalls"]:
         raise SystemExit("no AC_PIT_n markers: no pit stalls")
+    if not pit:
+        import ac_pit
+        ac_pit.build(cfg, vis, textures, collo, race, log)
+        for n_, d_ in (("visual", vis), ("textures", textures), ("coll", collo)):
+            pickle.dump(d_, open(os.path.join(OUT, n_ + ".pkl"), "wb"), protocol=4)
+    elif cfg.get("ai_line") and "asphalt" in collo:
+        import ac_line, ac_pit
+        ac_pit.trim_width(race, collo["asphalt"], log); ac_line.apply(cfg, race, collo["asphalt"], log)
     pickle.dump(race, open(os.path.join(OUT, "race.pkl"), "wb"), protocol=4)
     fa, pi = race["fast"], race["pit"]
     seg = np.linalg.norm(np.diff(fa["mid"], axis=0), axis=1)

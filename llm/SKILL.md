@@ -30,6 +30,8 @@ Below, `CLI` stands for that program and `CFG` for the track's settings file.
 |---|---|---|
 | `CLI paths` | shows the game, Assetto Corsa, work and settings folders it found | seconds |
 | `CLI new FOLDER [--layout NAME]` | writes `CFG` (`<key>.json`) for a track folder and prints its path | seconds |
+| `CLI new FOLDER --from FILE` | the same, with the settings someone shared for that track (`FILE` = `<key>.ac2nh5.json`); warns when the track version differs (then `check` and test) | seconds |
+| `CLI share CFG [FILE]` | writes `<key>.ac2nh5.json`: the settings, logos and the track's fingerprint, without local folders. Needs the AC track folder | seconds |
 | `CLI extract CFG` | reads models, AI lines and markers. Builds a pit road if the track has none | under a minute |
 | `CLI build CFG` | makes the scene, `<cache>/<key>.sab`, on the game's own `roadamerica.sab` | 3-20 minutes, about 8 GB of memory. On Linux it stops itself at 12 GB |
 | `CLI check CFG` | tests the scene (`.sab`) against the rules of the game's physics; exit code 1 on a FAIL. It doesn't look at `slot.txt` | seconds |
@@ -46,7 +48,7 @@ The game and a build together can run out of memory, so don't build while the us
 
 1. **Look.** Run `CLI paths`. If the game isn't found, ask for its folder and set the environment variable `NH5_DIR`. The game needs H5 Core or H5 Track Loader
    (the user gets H5 Core from the [NASCAR Heat Modding Discord](https://discord.gg/nascar-heat-5-modding-1543811899009794070)) and
-   [H5 Track Extras](https://github.com/GrackleCrow/H5TrackExtras/releases). Without Track Extras the AI drives into the pit wall.
+   [H5 Track Extras](https://github.com/GrackleCrow/H5TrackExtras/releases). Without Track Extras the AI drives into the pit wall. `top_gear` and `two_levels` need Track Extras 1.1 or newer.
 2. **Unpack** an archive into its own empty folder. Then run `CLI new FOLDER`; it also finds a track in a subfolder,
    and stops if the settings file is already there. With several layouts, ask which one.
 3. **Edit `CFG`.** Check the name, location, length, laps and credits. If you know a real pole time for these cars at this track, put it in `lap`,

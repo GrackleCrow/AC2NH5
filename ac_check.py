@@ -21,7 +21,7 @@ class Scene:
     """the race data of a .sab, in world coordinates"""
     def __init__(self, path):
         import UnityPy
-        self.env = UnityPy.load(path); self.lines, self.ghosts, self.boxes = {}, [], []; self.sf = self.stalls = None; self.objs = {}
+        self.env = UnityPy.load(path); self.lines, self.ghosts, self.boxes, self.solid = {}, [], [], []; self.sf = self.stalls = None; self.objs = {}
         for o in self.env.objects:
             self.objs[(id(o.assets_file), o.path_id)] = o
         for o in self.env.objects:
@@ -30,6 +30,8 @@ class Scene:
                 if nm and TRIGGERS.match(nm):
                     c, s = (np.array([d[k][a] for a in "xyz"]) for k in ("m_Center", "m_Size"))
                     self.boxes.append((nm, self._w(self._mat(g), c + s * np.array([[x, 0, z] for x, z in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]))))
+                elif d["m_Enabled"] and not d["m_IsTrigger"] and g:       # a solid box: an invisible wall when it stands on the road
+                    c, s = (np.array([d[k][a] for a in "xyz"]) for k in ("m_Center", "m_Size")); self.solid.append((nm, self._mat(g), c, np.abs(s) / 2))
             if o.type.name != "MonoBehaviour":
                 continue
             try:
@@ -136,6 +138,14 @@ def check(sab, log=print, cfg=None):
         t = np.array([cm[(k + 1) % N] - cm[k - 1] for k in i])[:, [0, 2]]; t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-9); rel = (Q - cm[i])[:, [0, 2]]
         on = (np.abs((rel * r).sum(1) / np.maximum(w, 1e-6)) < w / 2) & (np.abs((rel * t).sum(1)) < 25); say(not on.any(), f"pit trigger {nm}: {int(on.sum())} of {len(Q)} points "
             "on the racing surface (touching one there means a speed warning or the AI taking over)", "WARN")
+    A, B = S.lines["Centerline"]; A, B = (np.concatenate([a + (np.roll(a, -1, 0) - a) * f for f in np.arange(0, 1, .1)]) for a in (A, B))
+    road = np.concatenate([A + (B - A) * f + [0, y, 0] for f in np.linspace(-.1, 1.1, 13) for y in (.4, 1.2)])      # car-high points all over the road
+    hit = []
+    for nm, M, c, h in S.solid:
+        if abs(np.linalg.det(M[:3, :3])) > 1e-9:
+            if (np.abs(S._w(np.linalg.inv(M), road) - c) <= h).all(1).any():
+                hit.append(nm)
+    say(not hit, "no solid boxes of the donor track on the road" + (": " + ", ".join(sorted(set(hit))) if hit else ""))
     say(len(S.ghosts) >= 3, f"{len(S.ghosts)} AI laps (one each for Cup, Xfinity and Truck)", "WARN")
     first = along.min(); say(first > 100, f"first stall {first:.0f} m after the start of the AI's pit lane (stock 124-330 m; too short: the AI overshoots)", "WARN")
     for (lap, lg), G, V in sorted(S.ghosts, key=lambda g: g[0][1]):

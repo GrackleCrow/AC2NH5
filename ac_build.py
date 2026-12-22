@@ -150,6 +150,14 @@ for pid, o in scene.objects.items():                  # this parent is inactive 
             S.save(o, g)
             log("collision: activated RoadAmerica_Trk_wallCollision")
             break
+_boxes = 0
+for pid, o in scene.objects.items():                  # Road America's solid boxes (Box_Collision_*) would stand on the new track as invisible walls
+    if o.type.name == "BoxCollider":
+        d = o.read_typetree()
+        if d["m_Enabled"] and not d["m_IsTrigger"]:
+            d["m_Enabled"] = False if isinstance(d["m_Enabled"], bool) else 0
+            S.save(o, d); _boxes += 1
+log(f"collision: {_boxes} solid boxes of the donor track turned off")
 FAR = (np.array([[0, -500, 0], [1, -500, 0], [0, -500, 1]], np.float32), np.array([[0, 2, 1]]))
 ROLE = {"polySurface683": "asphalt", "Curbs": "curbs", "Grass": "grass", "Sand": "sand"}
 _skid_done = False
@@ -234,7 +242,7 @@ SKIP_MAT = re.compile(r"shadow|invisible|groove|skid|tree_?shade|ao_ground|weath
 # (cloned from Road America's) that hides small things far away. (pattern, tile m, hidden beyond ~m at a 60 deg view)
 TILE_FROM = 1500.0
 BIG = float(np.linalg.norm(np.diff(race["fast"]["mid"], axis=0), axis=1).sum()) > 7000.0   # (tested shorter tracks stay as they were)
-TILE_LOD = [(re.compile(r"plant|verge|flower|bush", re.I), 125.0, 260.0), (re.compile(r"trim|kerb|curb|gutter|drain|footpath|sidewalk|window|"
+TILE_LOD = [(re.compile(r"plant|verge|flower|bush|grass_?bb", re.I), 125.0, 260.0), (re.compile(r"trim|kerb|curb|gutter|drain|footpath|sidewalk|window|"
             r"door|shutter|sign|lamp|metal|bark|post|street_names", re.I), 250.0, 650.0), (re.compile(r""), 250.0, 0.0)]
 tpl_lod = next((o for o in scene.objects.values() if o.type.name == "LODGroup"), None)
 _img = {}
@@ -522,6 +530,39 @@ ra_stall_side = np.sign(np.median([side_of(RA_pld[k], s - RA_plm[k]) for k, s in
 log(f"Road America: Centerline {len(RA_cl) // 2} pairs every {cl_step:.1f} m, PitLine1 {len(RA_pl) // 2} pairs every {pl_step:.1f} m, "
     f"{n_ra} stalls (side {ra_stall_side:+.0f}), start/finish order {want_sf:+.0f}")
 
+def _nearest_track(P, q, dy_max=3.5):
+    """Index in P nearest to q in (x, z), preferring points within dy_max vertically (bridges/underpasses)."""
+    d_xz = np.linalg.norm((P - q)[:, [0, 2]], axis=1)
+    ok = np.abs(P[:, 1] - q[1]) <= dy_max
+    if ok.any():
+        idx = np.where(ok)[0]
+        return int(idx[int(np.argmin(d_xz[idx]))])
+    return int(np.argmin(d_xz))
+
+def _cross_2d(m, a, b, closed=True):
+    """Fractional indices where segment a->b crosses polyline m in (x, z) (endpoint-safe & deduplicated)."""
+    raw = []
+    a2, e = a[[0, 2]], (b - a)[[0, 2]]
+    nm_ = len(m)
+    for i in range(nm_ if closed else nm_ - 1):
+        p0 = m[i][[0, 2]]; d0 = m[(i + 1) % nm_][[0, 2]] - p0
+        den = d0[0] * e[1] - d0[1] * e[0]
+        if abs(den) > 1e-9:
+            w0 = a2 - p0; t = (w0[0] * e[1] - w0[1] * e[0]) / den; u = (w0[0] * d0[1] - w0[1] * d0[0]) / den
+            if -1e-3 <= t <= 1 + 1e-3 and -1e-3 <= u <= 1 + 1e-3:
+                raw.append(((i + np.clip(t, 0.0, 1.0)) % (nm_ if closed else 1e18), float(np.clip(u, 0.0, 1.0))))
+    out = []
+    for fi, fu in sorted(raw, key=lambda x: x[0]):
+        if not out or (min((fi - out[-1][0]) % nm_, (out[-1][0] - fi) % nm_) if closed else abs(fi - out[-1][0])) > 0.5:
+            out.append((fi, fu))
+    return out
+
+import ac_pit as _ac_pit
+_coll_g = {k_: _ac_pit.Grid2D(coll[k_][0], coll[k_][1], cell=20.0) for k_ in coll if len(coll[k_][1])}
+_gnd_g = [(k_ in ("asphalt", "curbs"), _coll_g[k_]) for k_ in coll if k_ != "walls" and k_ in _coll_g]
+_surf_g = [_coll_g[k_] for k_ in ("asphalt", "curbs") if k_ in _coll_g]
+_asph_g = _coll_g.get("asphalt")
+
 # racing line edges from AC's fast lane, starting at the start / finish line
 fa = race["fast"]
 sfa, sfb = race["sf"]
@@ -542,6 +583,16 @@ if len(want) > LAP_PAIRS_MAX:
     _dw = np.diff(np.r_[want, s_src[-1]])
     log(f"Centerline: long lap -> {len(want)} pairs, {_dw.min():.1f} m apart in corners .. {_dw.max():.1f} m on straights")
 Lr, Rr = interp_line(Le, s_src, want, True), interp_line(Re, s_src, want, True)
+if _asph_g is not None:
+    _ym = interp_line(mid, s_src, want, True)[:, 1]
+    _n_bh = 0
+    for _arr in (Lr, Rr):
+        for _k in range(len(_arr)):
+            _yh, _ = _asph_g.ray_down_near(_arr[_k, 0], _arr[_k, 2], _ym[_k], half_span=4.5)
+            if _yh is not None and abs(_yh - _arr[_k, 1]) > 0.05:
+                _arr[_k, 1] = _yh; _n_bh += 1
+    if _n_bh:
+        log(f"Centerline: {_n_bh} edge points projected onto banked asphalt surface")
 P = np.empty((2 * len(Lr), 3)); P[0::2], P[1::2] = Lr, Rr
 if np.sign(np.median(pair_side(P))) != want_cl:
     P = P.reshape(-1, 2, 3)[:, ::-1].reshape(-1, 3)
@@ -571,7 +622,40 @@ for i in range(len(_pmid) - 1):
             SF[1] = SF[0] + _u * (t + PIT_HALF + SF_MARGIN); SF[1][1] = SF[0][1]
         elif t < 0:
             SF[0] = SF[1] - _u * (_len - t + PIT_HALF + SF_MARGIN); SF[0][1] = SF[1][1]
+        _t_pit = t; _p_cross = c0 + (c1 - c0) * w
         log(f"start / finish: crosses the pit lane at point {i} ({t:.1f} m along it) - line now {np.linalg.norm(SF[1] - SF[0]):.1f} m")
+        _sf_hits = _cross_2d((CL[0::2] + CL[1::2]) / 2, SF[0], SF[1], True)
+        if len(_sf_hits) > 1:
+            _clm = (CL[0::2] + CL[1::2]) / 2
+            _cands = []
+            for _fi, _fu in _sf_hits:
+                _ii = int(_fi) % len(_clm); _fr = _fi - int(_fi)
+                _hp = _clm[_ii] * (1 - _fr) + _clm[(_ii + 1) % len(_clm)] * _fr
+                _ht = float((_hp - SF[0])[[0, 2]] @ _u[[0, 2]])
+                _cands.append((abs(_ht - _t_pit), _ht, _hp, _ii))
+            _cands.sort(key=lambda x: x[0])
+            _t_ov, _hp_ov = _cands[0][1], _cands[0][2]
+            _t_others = [x[1] for x in _cands[1:]]
+            _i0_ov = _nearest_track(fa["mid"], _hp_ov, dy_max=4.0)
+            _le_ov, _re_ov = fa["left"][_i0_ov], fa["right"][_i0_ov]
+            _t_e = sorted([float((_le_ov - SF[0])[[0, 2]] @ _u[[0, 2]]), float((_re_ov - SF[0])[[0, 2]] @ _u[[0, 2]])])
+            _t_lo = min(_t_e[0], _t_pit - PIT_HALF - SF_MARGIN)
+            _t_hi = max(_t_e[1], _t_pit + PIT_HALF + SF_MARGIN)
+            for _to in _t_others:
+                _io = _nearest_track(fa["mid"], SF[0] + _u * _to, dy_max=4.0)
+                _oe = sorted([float((fa["left"][_io] - SF[0])[[0, 2]] @ _u[[0, 2]]), float((fa["right"][_io] - SF[0])[[0, 2]] @ _u[[0, 2]])])
+                if _to < _t_ov:
+                    _t_lo = max(_t_lo, _oe[1] + 0.5)
+                else:
+                    _t_hi = min(_t_hi, _oe[0] - 0.5)
+            _sf_orig = SF[0].copy(); _sf_y = float(_hp_ov[1])
+            _pa = _sf_orig + _u * _t_lo; _pb = _sf_orig + _u * _t_hi; _pa[1] = _pb[1] = _sf_y
+            _d_ov = fa["mid"][(_i0_ov + 1) % len(fa["mid"])] - fa["mid"][_i0_ov]
+            SF = np.array([_pa, _pb]) if side_of(_d_ov, _pb - _pa) == want_sf else np.array([_pb, _pa])
+            log(f"start / finish: twin straights detected ({len(_sf_hits)} Centerline crossings) -> moved SF to pit-side straight (fa[{_i0_ov}], span {_t_lo:.1f}..{_t_hi:.1f} m, len {np.linalg.norm(SF[1]-SF[0]):.1f} m)")
+            i0 = _i0_ov; mid, Le, Re = roll(fa["mid"]), roll(fa["left"]), roll(fa["right"])
+            _i_cl_ov = _nearest_track(_clm, _hp_ov, dy_max=4.0)
+            CL = np.roll(CL.reshape(-1, 2, 3), -_i_cl_ov, axis=0).reshape(-1, 3)
         break
 else:
     log("start / finish: the pit lane does not pass it (pit lane does not cross the lap start)")
@@ -592,16 +676,19 @@ def _ray(o, d, V, T):
 _gnd = [tuple(np.asarray(x) for x in coll[k_]) for k_ in coll if k_ != "walls"]
 _wal = tuple(np.asarray(x) for x in coll["walls"]) if "walls" in coll else None
 def ground_y(x):
-    t_ = [_ray(np.r_[x[0], x[1] + 4.0, x[2]], np.array([0.0, -1.0, 0.0]), V, T) for V, T in _gnd]
-    t_ = [t for t in t_ if t is not None and t < 12.0]
-    return x[1] + 4.0 - min(t_) if t_ else None
+    best = None
+    for _, G_ in _gnd_g:
+        for yh_, _ in G_.ray_down_all(x[0], x[2], x[1] + 4.0, tmax=12.0):
+            if best is None or yh_ > best:
+                best = yh_
+    return best
 
 
 
 pi = race["pit"]; pm = pi["mid"]
 _fl, _fr = fa["left"], fa["right"]; _fm = (_fl + _fr) / 2; _fhw = np.linalg.norm((_fl - _fr)[:, [0, 2]], axis=1) / 2
-_out = np.array([np.linalg.norm((x - _fm[j])[[0, 2]]) - _fhw[j]          # nearest in x/z, not 3D
-                 for x in pm for j in [int(np.argmin(np.linalg.norm((_fm - x)[:, [0, 2]], axis=1)))]])
+_out = np.array([np.linalg.norm((x - _fm[j])[[0, 2]]) - _fhw[j]          # nearest in x/z with height check (bridges)
+                 for x in pm for j in [_nearest_track(_fm, x)]])
 _sl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pm, axis=0), axis=1))]
 _off = np.where(_out > 1.0)[0]
 if len(_off):
@@ -611,10 +698,10 @@ if len(_off):
     # the AI would take over far too early). The exit keeps the simpler rule: lanes often merge on shared tarmac
     _surf = [tuple(np.asarray(x) for x in coll[k_]) for k_ in ("asphalt", "curbs") if k_ in coll]
     def _on_surf(q):
-        return any((t is not None and t < 12.0) for V, T in _surf for t in [_ray(np.r_[q[0], q[1] + 5.0, q[2]], np.array([0.0, -1.0, 0.0]), V, T)])
+        return any(bool(G_.ray_down_all(q[0], q[2], q[1] + 5.0, tmax=12.0)) for G_ in _surf_g)
     if _surf:
         for i_ in range(_off[0], len(pm) // 2):
-            x_ = pm[i_]; j_ = int(np.argmin(np.linalg.norm((_fm - x_)[:, [0, 2]], axis=1))); q_ = _fm[j_]
+            x_ = pm[i_]; j_ = _nearest_track(_fm, x_); q_ = _fm[j_]
             v_ = q_ - x_; v_[1] = 0; d_ = np.linalg.norm(v_)
             gap_ = sum(not _on_surf(x_ + (q_ - x_) * t) for t in np.linspace(0.05, 0.95, 19)) >= 3
             wal_ = _wal is not None and d_ > 0.1 and (lambda t: t is not None and t < d_)(_ray(x_ + [0, 0.5, 0], v_ / d_, *_wal))
@@ -632,7 +719,7 @@ if len(_off):
     if PIT_SPLIT > 0:
         _rl = np.asarray(fa["mid"], float)[:, [0, 2]]
         def _seg_d(x):                                          # distance to the line, not to its nearest vertex
-            x = np.asarray(x, float)[[0, 2]]; k = int(np.argmin(np.linalg.norm(_rl - x, axis=1))); best = np.linalg.norm(_rl[k] - x)
+            k = _nearest_track(fa["mid"], np.asarray(x, float)); x = np.asarray(x, float)[[0, 2]]; best = np.linalg.norm(_rl[k] - x)
             for k2 in ((k - 1) % len(_rl), (k + 1) % len(_rl)):
                 a_, b_ = _rl[k], _rl[k2]; ab = b_ - a_; t = np.clip((x - a_) @ ab / max(ab @ ab, 1e-9), 0, 1)
                 best = min(best, np.linalg.norm(a_ + t * ab - x))
@@ -658,6 +745,10 @@ if len(_off):
     pm = pm[_a:_b + 1]
 pd = np.gradient(pm, axis=0); pd /= np.linalg.norm(pd, axis=1, keepdims=True)
 spos = [s[0] for s in race["stalls"]]
+if cfg.get("stalls_spread") and len(spos) > N_STALLS > 1:         # AC's boxes are too close together for stock cars: fewer, spread over the whole row
+    _P = np.array(spos, float); _a = np.r_[0, np.cumsum(np.linalg.norm(np.diff(_P, axis=0), axis=1))]
+    spos = [np.array([np.interp(w_, _a, _P[:, c_]) for c_ in range(3)]) for w_ in np.linspace(0, _a[-1], N_STALLS)]
+    log(f"stalls: {len(_P)} AC spots {_a[-1] / (len(_P) - 1):.2f} m apart -> {N_STALLS} stalls {_a[-1] / (N_STALLS - 1):.2f} m apart over the same row")
 if STALL_SHIFT_OUT:
     _sh = []
     for x in spos:
@@ -779,13 +870,13 @@ log(f"stalls: {len(race['stalls'])} AC spots -> {len(spos)} stalls in that row (
 # stall in driving order (the pit lane itself may still wrap, as Road America's does)
 CL_LEAD = 10
 _cm = (CL[0::2] + CL[1::2]) / 2; _n = len(_cm)
-_si = np.sort(np.unique([int(np.argmin(np.linalg.norm(_cm - x, axis=1))) for x in stw]))
+_si = np.sort(np.unique([_nearest_track(_cm, x) for x in stw]))
 _gap = np.diff(np.r_[_si, _si[0] + _n])                      # circular gaps; the largest one has no stalls
 _first = int(_si[(int(np.argmax(_gap)) + 1) % len(_si)])     # first stall after the empty stretch = first in driving order
 _start = (_first - CL_LEAD) % _n
 CL = np.roll(CL.reshape(-1, 2, 3), -_start, axis=0).reshape(-1, 3)
 _cm = (CL[0::2] + CL[1::2]) / 2
-_li = [int(np.argmin(np.linalg.norm(_cm - x, axis=1))) for x in stw]
+_li = [_nearest_track(_cm, x) for x in stw]
 log(f"Centerline index 0 moved to {_start} (start / finish now at {(-_start) % _n}); stalls at lap index {min(_li)}..{max(_li)} "
     f"(span {max(_li) - min(_li)} of {_n}: {'OK' if max(_li) - min(_li) < _n / 2 else 'STILL WRAPS'})")
 put(o_cl, struct.pack("<i", len(CL)) + to_local(CL, Md_cl).astype("<f4").tobytes())
@@ -841,7 +932,7 @@ E2[:, [0, 2]] -= latv * _minus[:, None]
 # no pit line edge on the racing surface while the lane itself is still off it: cars on the track would get the pit speed warning.
 # Where the lane middle is on the track (the merge) it stays
 def _on_track(q, m=0.0):
-    j_ = int(np.argmin(np.linalg.norm((_fm - q)[:, [0, 2]], axis=1)))
+    j_ = _nearest_track(_fm, q)
     return np.linalg.norm((q - _fm[j_])[[0, 2]]) < _fhw[j_] + m
 _n_tc = 0
 for i in range(len(Mid)):
@@ -876,8 +967,8 @@ for i in range(len(Mid) - 1):
 PIT_EDGE = float(cfg.get("pit_edge", 3.8))
 _tk = [(k_ in ("asphalt", "curbs"), np.asarray(coll[k_][0]), np.asarray(coll[k_][1])) for k_ in coll if k_ != "walls"]
 def _tarmac(q):
-    h_ = [(t, ok_) for ok_, V, T in _tk for t in [_ray(np.r_[q[0], q[1] + 3.0, q[2]], np.array([0.0, -1.0, 0.0]), V, T)] if t is not None and t < 8.0]
-    return bool(h_) and min(h_, key=lambda x: x[0])[1]
+    h_ = [(yh_, ok_) for ok_, G_ in _gnd_g for yh_, _ in G_.ray_down_all(q[0], q[2], q[1] + 3.0, tmax=8.0)]
+    return bool(h_) and max(h_, key=lambda x: x[0])[1]
 _em = (E1 + E2) / 2; _ed = np.gradient(_em, axis=0); _ed[:, 1] = 0; _ed /= np.maximum(np.linalg.norm(_ed, axis=1, keepdims=True), 1e-9)
 _er = np.c_[_ed[:, 2], np.zeros(len(_em)), -_ed[:, 0]]                 # right of travel
 _bay = np.array([np.min(np.linalg.norm((stw - m_)[:, [0, 2]], axis=1)) < 16.0 for m_ in _em])
@@ -889,7 +980,9 @@ for i in range(len(_em)):
     for sg_ in (1, -1):
         r_ = next((x_ - 0.25 for x_ in np.arange(0.25, 6.01, 0.25) if not _tarmac(_em[i] + _er[i] * sg_ * x_)), 6.0)
         g_ = ground_y(_em[i]); y_ = g_ if g_ is not None else _em[i][1]
-        w_ = _ray(np.r_[_em[i][0], y_ + 0.5, _em[i][2]], _er[i] * sg_, *_wal) if _wal is not None else None
+        # also a few metres ahead and behind: a guardrail may start between two pairs (Monza 1966's pit entry)
+        w_ = min((t_ for f_ in (-8, -5, -2.5, 0, 2.5, 5, 8) for t_ in [_ray(np.r_[_em[i][0], y_ + 0.5, _em[i][2]] + _ed[i] * f_, _er[i] * sg_, *_wal)] if t_ is not None),
+                 default=None) if _wal is not None else None
         rm_.append(min(r_, w_ if w_ is not None else 99.0))
     rr_, rl_ = rm_; _rm0.append(min(rm_))
     if min(rm_) < PIT_EDGE and rr_ != rl_:
@@ -945,7 +1038,7 @@ pit_offset1 = 2.0
 if "pit_offset1" in cfg:
     pit_offset1 = float(cfg["pit_offset1"])
 elif _free(2.0) < LANE_OK:
-    pit_offset1 = max((round(float(o), 1) for o in np.arange(-0.5, 4.01, 0.1)), key=lambda o: (min(round(_free(o), 2), 3.0), -abs(o - 2.0)))   # 3 m is enough: no wall found must not run it to the limit
+    pit_offset1 = max((round(float(o), 1) for o in np.arange(-2.0, 4.01, 0.1)), key=lambda o: (min(round(_free(o), 2), 3.0), -abs(o - 2.0)))   # 3 m is enough: no wall found must not run it to the limit
 log(f"AI pit lane: stall 0 is {_l0:.1f} m from the pit line -> with pit_offset1 2 the AI drives {_lane1(2.0):+.1f} m (+ = stall side), "
     f"{_free(2.0):.1f} m from the nearest wall / parked car; pit_offset1 {pit_offset1:g} -> {_lane1(pit_offset1):+.1f} m, "
     f"{_free(pit_offset1):.1f} m free" + ("" if _free(pit_offset1) >= 1.6 else "  WARNING: tight, the AI may touch it"))
@@ -1022,7 +1115,7 @@ for pid, o in scene.objects.items():
         for u_ in np.linspace(-0.5, 0.5, 9):
             for w_ in np.linspace(-0.5, 0.5, 9):
                 q_ = (Wn @ np.r_[_ctr + _sz * [u_, 0, w_], 1])[:3]
-                j_ = int(np.argmin(np.linalg.norm((_fm - q_)[:, [0, 2]], axis=1)))
+                j_ = _nearest_track(_fm, np.array([q_[0], Mid[j][1], q_[2]]))
                 on += np.linalg.norm((q_ - _fm[j_])[[0, 2]]) < _fhw[j_] + 1.0
         return c2, Wn, on
     j = int(np.argmin(np.abs(LR_s - s_lr))); c2, Wn, _on = _place(j); _moved = 0.0
@@ -1053,7 +1146,7 @@ for pid, o in scene.objects.items():
 # finish line; the leader goes green that far before it. Stock: Road America 105 m, Watkins Glen 51, Sonoma 93, Martinsville 77
 # -> 70 % of the straight before the line, 40..105 m (config "restart_m" sets it)
 _sfm = SF.mean(0)[[0, 2]]; _m2 = mid[:, [0, 2]]; _nm = len(_m2)
-_k0 = int(np.argmin(np.linalg.norm(_m2 - _sfm, axis=1))); _back = [(_k0 - i) % _nm for i in range(_nm // 2)]
+_k0 = _nearest_track(mid, SF.mean(0)); _back = [(_k0 - i) % _nm for i in range(_nm // 2)]
 _sb = np.r_[0, np.cumsum(np.linalg.norm(np.diff(_m2[_back], axis=0), axis=1))]
 _hd = lambda s_: (lambda a_, b_: np.arctan2(b_[1] - a_[1], b_[0] - a_[0]))(*[np.array([np.interp(x_, _sb, _m2[_back][:, c_]) for c_ in (0, 1)]) for x_ in (s_, s_ + 15.0)])
 _str = min(400.0, _sb[-1])

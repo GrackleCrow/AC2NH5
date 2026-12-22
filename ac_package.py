@@ -5,7 +5,7 @@ import os, json, shutil, struct, hashlib, datetime
 import numpy as np, UnityPy
 from PIL import Image, ImageDraw, ImageFont
 
-import paths
+import ac_levels, paths
 
 REL_TRACKS = os.path.join("NASCARHeat5_Data", "StreamingAssets", "PC", "AssetBundles", "Tracks")
 FONTS = ("/usr/share/fonts/noto/NotoSans-BlackItalic.ttf", "/usr/share/fonts/noto/NotoSans-BoldItalic.ttf",
@@ -21,25 +21,30 @@ def ui_dir(cfg):
     return None
 
 
-def name_logo(cfg):
-    """a track without a logo would show the donor track's: a 1024x256 one is drawn from the short name (white, dark outline, transparent)"""
-    out = os.path.join(cfg["cache"], "name_logo.png")
-    text = (cfg.get("short_name") or cfg.get("name") or cfg["key"]).upper()
-    font = next((f for f in FONTS if os.path.exists(f)), None)
-    W, H, size = 1024, 256, 200
+def text_logo(text, out, size_wh=(1024, 256), lines=1):
+    """white text with a dark outline on a transparent picture, as big as it fits; lines=2 splits it where both halves are about as long"""
+    text = text.upper(); W, H = size_wh; words = text.split()
+    if lines == 2 and len(words) > 1:
+        cut = min(range(1, len(words)), key=lambda i: max(len(" ".join(words[:i])), len(" ".join(words[i:]))))
+        text = " ".join(words[:cut]) + "\n" + " ".join(words[cut:])
+    font = next((f for f in FONTS if os.path.exists(f)), None); size = 200
     while True:
         fnt = ImageFont.truetype(font, size) if font else ImageFont.load_default(size)   # Pillow >= 10.1: a scalable default
-        img = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(img)
-        x0, y0, x1, y1 = d.textbbox((0, 0), text, font=fnt, stroke_width=max(2, size // 18))
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(img); sw = max(2, size // 18)
+        x0, y0, x1, y1 = d.multiline_textbbox((0, 0), text, font=fnt, stroke_width=sw, align="center")
         if (x1 - x0 <= W - 40 and y1 - y0 <= H - 30) or size <= 24:
             break
         size -= 6
-    sw = max(2, size // 18)
-    d.text(((W - (x1 - x0)) / 2 - x0, (H - (y1 - y0)) / 2 - y0), text, font=fnt, fill=(255, 255, 255, 255),
-           stroke_width=sw, stroke_fill=(15, 15, 20, 255))
-    os.makedirs(cfg["cache"], exist_ok=True)
+    d.multiline_text(((W - (x1 - x0)) / 2 - x0, (H - (y1 - y0)) / 2 - y0), text, font=fnt, fill=(255, 255, 255, 255),
+                     stroke_width=sw, stroke_fill=(15, 15, 20, 255), align="center")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
     img.save(out)
     return out
+
+
+def name_logo(cfg):
+    """a track without a logo would show the donor track's: one is drawn from the short name"""
+    return text_logo(cfg.get("short_name") or cfg.get("name") or cfg["key"], os.path.join(cfg["cache"], "name_logo.png"))
 
 
 def slot_lines(cfg):
@@ -54,6 +59,14 @@ def slot_lines(cfg):
             ("attendance_min", str(cfg.get("attendance", [15000, 30000])[0])), ("attendance_max", str(cfg.get("attendance", [15000, 30000])[1]))]
     for series, (ev, laps, stages) in cfg.get("events", {}).items():
         slot += [(f"event.{series}", ev), (f"laps.{series}", str(laps)), (f"stages.{series}", stages)]
+    if cfg.get("top_gear"):                                      # H5 Track Extras 1.1: longer top gear for long straights
+        slot += [("top_gear", str(float(cfg["top_gear"])))]
+    decks = [] if "two_levels" in cfg else ac_levels.decks_over_line(cfg["cache"])
+    if cfg.get("two_levels", bool(decks)):                       # H5 Track Extras 1.1: the track drives under its own bridge
+        slot += [("two_levels", "1")]
+        if decks:
+            print(f"the {'pit lane' if decks[0][0] == 'pit' else 'track'} goes under a solid surface ({min(d[2] for d in decks):.1f} m above it, near {min(d[1] for d in decks):.0f} m): "
+                  "two_levels = 1 written, needs H5 Track Extras 1.1")
     if cfg.get("max_cars"):                                      # H5 Track Extras field cap (a track with fewer pit stalls than 40)
         slot += [("max_cars", str(int(cfg["max_cars"])))]
     if cfg.get("hours"):
@@ -64,6 +77,13 @@ def slot_lines(cfg):
              # after the pits the AI is held at (half width - this) on the pit side: 0 can put the right wheels on the grass.
              # Stock Martinsville: 1. config "pit_merge_in" sets it
              ("ai.ontrack_pitting_lat_offset", f"{float(cfg.get('pit_merge_in', 1.5)):g}")]
+    # config "start_spread": rows of the rolling start (and restarts) this many times further apart than a stock road course
+    # (SetAI_SharedParams_RoadCourse: ym_restart_intercar 7). The game's "AI Starting Grid Spread" option scales that value
+    # (High 1.5 x, Low 0.5 x) before H5 Track Extras sets this one, so at this track the option has no effect.
+    # A 40-car field that reaches a tight chicane two wide on lap 1 queues there; spread out it arrives no faster than it gets through
+    if cfg.get("start_spread"):
+        f = min(max(float(cfg["start_spread"]), 0.5), 4.0)
+        slot += [("ai.ym_restart_intercar", f"{7.0 * f:g}")]
     return slot
 
 
@@ -320,9 +340,13 @@ def run(cfg, pkg, log=print):
         cover(shot, 1920, 934).save(os.path.join(ui, "loading.png"))
         cover(shot, 1600, 776).save(os.path.join(ui, "track_image.png"))
     logo = own_picture(cfg.get("logo")) or picture(cfg, "logo.png") or name_logo(cfg)
-    event = own_picture(cfg.get("event_logo") or cfg.get("logo")) or picture(cfg, "logo.png", "preview.png") or logo
+    own = own_picture(cfg.get("event_logo") or cfg.get("logo")) or picture(cfg, "logo.png")
+    event = own or logo                                          # never the preview: the race's logo would be the background picture again
     for src, name in ((logo, "logo.png"), (event, "event_logo.png")):
         Image.open(src).convert("RGBA").save(os.path.join(ui, name))
+    if not own:                                                  # no logo at all: each series gets its race's name
+        for series, (ev, _laps, _stages) in cfg.get("events", {}).items():
+            text_logo(ev, os.path.join(ui, f"event_logo.{series}.png"), (1024, 512), lines=2)
     man = {"name": cfg["package"], "version": cfg.get("version", "0.1.0-beta"), "built": datetime.date.today().isoformat(), "files": {}}
     for root, _, names in os.walk(files):
         for n in sorted(names):

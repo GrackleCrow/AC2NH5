@@ -200,6 +200,26 @@ def run(cfg, log=print):
     else:
         log("no AC_TIME_0_L/R: start / finish = the AI line's first point")
         race["sf"] = (race["fast"]["left"][0], race["fast"]["right"][0])
+    # config "start_line": "grid" puts the game's start / finish line just ahead of AC's pole spot (AC_START_0) instead of AC's timing line,
+    # or a number = that many metres along the racing line from the timing line. Some tracks (Monza) start the race further up the straight
+    # than the finish line: the rolling start then goes green nearer the first corner, so a big field reaches it slower and less bunched.
+    # Laps, the race start and the finish all move with it
+    sl = cfg.get("start_line")
+    if sl:
+        fm = race["fast"]["mid"][:, [0, 2]].astype(float); nf = len(fm)
+        seg_ = np.linalg.norm(np.roll(fm, -1, 0) - fm, axis=1)
+        i0_ = int(np.argmin(np.linalg.norm(fm - ((race["sf"][0] + race["sf"][1]) / 2)[[0, 2]], axis=1)))
+        if sl == "grid":
+            if not race["grid"]:
+                raise SystemExit('start_line "grid": no AC_START_0 marker in this track')
+            j_ = int(np.argmin(np.linalg.norm(fm - race["grid"][0][0][[0, 2]], axis=1))); go_ = 4.0     # 4 m ahead of the pole car
+        else:
+            j_ = i0_; go_ = float(sl)
+        while go_ > 0:
+            go_ -= seg_[j_]; j_ = (j_ + 1) % nf
+        moved_ = float(sum(seg_[(i0_ + k_) % nf] for k_ in range((j_ - i0_) % nf)))
+        race["sf"] = (race["fast"]["left"][j_], race["fast"]["right"][j_])
+        log(f"start / finish: moved {moved_:.0f} m up the track from AC's timing line (config start_line {sl!r})")
     if not pit:
         race["stalls"] = []                                     # AC_PIT_n without a pit lane = parking spots on the road
     elif not race["stalls"]:
@@ -211,7 +231,12 @@ def run(cfg, log=print):
             pickle.dump(d_, open(os.path.join(OUT, n_ + ".pkl"), "wb"), protocol=4)
     elif cfg.get("ai_line") and "asphalt" in collo:
         import ac_line, ac_pit
-        ac_pit.trim_width(race, collo["asphalt"], log); ac_line.apply(cfg, race, collo["asphalt"], log)
+        ac_pit.trim_width(race, collo["asphalt"], log, walls=collo.get("walls")); ac_line.apply(cfg, race, collo["asphalt"], log)
+        ac_line.widen_edges(cfg, race, collo, log)
+    if cfg.get("curb_ramps"):
+        import ac_ramp
+        if ac_ramp.apply(collo, race["fast"]["mid"], cfg["curb_ramps"], log):
+            pickle.dump(collo, open(os.path.join(OUT, "coll.pkl"), "wb"), protocol=4)
     pickle.dump(race, open(os.path.join(OUT, "race.pkl"), "wb"), protocol=4)
     fa, pi = race["fast"], race["pit"]
     seg = np.linalg.norm(np.diff(fa["mid"], axis=0), axis=1)

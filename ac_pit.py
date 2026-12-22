@@ -62,17 +62,116 @@ def near_lap(lap, X, up=4.0):
     _, i = cKDTree(lap.P[:, [0, 2]]).query(X[:, [0, 2]]); return X[np.abs(X[:, 1] - lap.P[i, 1]) < up]
 
 
-def trim_width(lap_race, asphalt, log):
-    """AI files may claim more road than there is: the track edges go to the tarmac's real edge"""
-    fa = lap_race["fast"]; m = fa["mid"]; A = _samples(*asphalt); t = cKDTree(A); n = []
+class Grid2D:
+    """2D uniform-grid spatial index over triangles for fast vertical/horizontal raycasts (banking & bridges)."""
+    def __init__(self, V, T, cell=20.0):
+        self.V = np.asarray(V, np.float64); self.T = np.asarray(T, np.int32); self.cell = float(cell)
+        if not len(self.T):
+            self.ox = self.oz = 0.0; self.buckets = {}; return
+        tv = self.V[self.T]; lo = tv.min(1); hi = tv.max(1)
+        self.ox = float(lo[:, 0].min()); self.oz = float(lo[:, 2].min())
+        gx0 = np.floor((lo[:, 0] - self.ox) / self.cell).astype(int)
+        gx1 = np.floor((hi[:, 0] - self.ox) / self.cell).astype(int)
+        gz0 = np.floor((lo[:, 2] - self.oz) / self.cell).astype(int)
+        gz1 = np.floor((hi[:, 2] - self.oz) / self.cell).astype(int)
+        b = {}
+        for idx in range(len(self.T)):
+            for ix in range(gx0[idx], gx1[idx] + 1):
+                for iz in range(gz0[idx], gz1[idx] + 1):
+                    b.setdefault((ix, iz), []).append(idx)
+        self.buckets = {k: np.array(v, dtype=np.int32) for k, v in b.items()}
+
+    def ray_down_all(self, x, z, y_top, tmax=20.0):
+        ids = self.buckets.get((int(np.floor((x - self.ox) / self.cell)), int(np.floor((z - self.oz) / self.cell))))
+        if ids is None:
+            return []
+        T = self.T[ids]; V = self.V
+        A = V[T[:, 0]]; e1 = V[T[:, 1]] - A; e2 = V[T[:, 2]] - A
+        p0 = -e2[:, 2]; p2 = e2[:, 0]; det = e1[:, 0] * p0 + e1[:, 2] * p2
+        ok = np.abs(det) > 1e-9; inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+        sx = x - A[:, 0]; sy = y_top - A[:, 1]; sz = z - A[:, 2]
+        u = (sx * p0 + sz * p2) * inv
+        q0 = sy * e1[:, 2] - sz * e1[:, 1]; q1 = sz * e1[:, 0] - sx * e1[:, 2]; q2 = sx * e1[:, 1] - sy * e1[:, 0]
+        v = (-q1) * inv; t = (e2[:, 0] * q0 + e2[:, 1] * q1 + e2[:, 2] * q2) * inv
+        h = ok & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6) & (t > 0) & (t < tmax)
+        if not h.any():
+            return []
+        out = []
+        for k in np.where(h)[0]:
+            fn = np.cross(e1[k], e2[k]); nm = np.linalg.norm(fn)
+            if nm > 1e-12:
+                fn = fn / nm
+                if fn[1] < 0:
+                    fn = -fn
+            else:
+                fn = np.array([0.0, 1.0, 0.0])
+            out.append((float(y_top - t[k]), fn))
+        return out
+
+    def ray_down_near(self, x, z, y_ref, half_span=4.5):
+        hits = self.ray_down_all(x, z, y_ref + half_span, tmax=2.0 * half_span)
+        if not hits:
+            return None, None
+        return min(hits, key=lambda h: abs(h[0] - y_ref))
+
+    def ray_horiz(self, o, d, tmax=15.0):
+        if not self.buckets:
+            return None
+        o = np.asarray(o, np.float64); d = np.asarray(d, np.float64)
+        p1 = o + d * tmax
+        ix0, ix1 = sorted((int(np.floor((o[0] - self.ox) / self.cell)), int(np.floor((p1[0] - self.ox) / self.cell))))
+        iz0, iz1 = sorted((int(np.floor((o[2] - self.oz) / self.cell)), int(np.floor((p1[2] - self.oz) / self.cell))))
+        cand = set()
+        for ix in range(ix0, ix1 + 1):
+            for iz in range(iz0, iz1 + 1):
+                b = self.buckets.get((ix, iz))
+                if b is not None:
+                    cand.update(b.tolist())
+        if not cand:
+            return None
+        ids = np.array(list(cand), dtype=np.int32)
+        T = self.T[ids]; V = self.V
+        A = V[T[:, 0]]; e1 = V[T[:, 1]] - A; e2 = V[T[:, 2]] - A
+        p_ = np.cross(d, e2); det = np.einsum("ij,ij->i", e1, p_); ok = np.abs(det) > 1e-9
+        inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0); s_ = o - A
+        u = np.einsum("ij,ij->i", s_, p_) * inv; q_ = np.cross(s_, e1)
+        v = (q_ @ d) * inv; t_ = np.einsum("ij,ij->i", e2, q_) * inv
+        h = ok & (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6) & (t_ > 0) & (t_ < tmax)
+        return float(t_[h].min()) if h.any() else None
+
+
+def trim_width(lap_race, asphalt, log, walls=None):
+    """AI files may claim more road than there is: trace real tarmac edge along slope (banking-safe) and stop at walls (twin straights)."""
+    fa = lap_race["fast"]; m = fa["mid"].astype(np.float64)
+    aG = Grid2D(*asphalt, cell=20.0)
+    wG = Grid2D(*walls, cell=20.0) if walls is not None and len(walls[1]) else None
+    n = []; max_trim = []
     for nm, sd in (("left", "sideL"), ("right", "sideR")):
-        u = fa[nm] - m; w = np.linalg.norm(u, axis=1); u = u / np.maximum(w, 1e-6)[:, None]; ex = np.zeros(len(m)); ok = np.ones(len(m), bool)
-        for o in np.arange(0, 12, 0.1):
-            ok &= t.query(m + u * o)[0] < 0.75; ex[ok] = o
+        u = fa[nm].astype(np.float64) - m; w = np.linalg.norm(u[:, [0, 2]], axis=1)
+        u2 = np.c_[u[:, 0], np.zeros(len(m)), u[:, 2]] / np.maximum(w, 1e-6)[:, None]
+        ex = np.zeros(len(m))
+        for i in range(len(m)):
+            ym, _ = aG.ray_down_near(m[i, 0], m[i, 2], m[i, 1], half_span=3.0)
+            if ym is None:
+                ex[i] = w[i]; continue
+            lim = float(min(w[i] + 0.5, 12.0))
+            if wG is not None:
+                wd = wG.ray_horiz(np.array([m[i, 0], ym + 0.6, m[i, 2]]), u2[i], tmax=lim + 0.5)
+                if wd is not None:
+                    lim = min(lim, max(0.0, wd - 0.1))
+            last = 0.0; py = ym
+            for o in np.arange(0.2, lim + 1e-6, 0.2):
+                qx = m[i, 0] + u2[i, 0] * o; qz = m[i, 2] + u2[i, 2] * o
+                y, _ = aG.ray_down_near(qx, qz, py, half_span=1.2)
+                if y is None:
+                    break
+                last = o; py = y
+            ex[i] = last
         new = np.minimum(w, np.maximum(ex - 0.5, 1.4)); k = np.ones(9) / 9
-        new = np.minimum(w, np.convolve(np.r_[new[-4:], new, new[:4]], k, "valid")); n.append(float(np.median(w - new)))
-        fa[nm] = m + u * new[:, None]; fa[sd] = new
-    log(f"track edges: AI file wider than the tarmac by {n[0]:.2f} m left / {n[1]:.2f} m right (median) -> trimmed")
+        new = np.minimum(w, np.convolve(np.r_[new[-4:], new, new[:4]], k, "valid"))
+        n.append(float(np.median(w - new))); max_trim.append(float(np.max(w - new)))
+        fa[nm] = (m + u2 * new[:, None]).astype(fa[nm].dtype); fa[sd] = new.astype(fa[sd].dtype)
+    log(f"track edges: AI file wider than the tarmac by {n[0]:.2f} m left / {n[1]:.2f} m right (median; max {max_trim[0]:.2f} / {max_trim[1]:.2f} m) -> trimmed")
 
 
 def find_site(cfg, lap, vis, coll, need, log):

@@ -161,7 +161,7 @@ def default_config(src, lay, ui, cache_root=None):
                  "the converted track without its author's permission.",
         "key": key, "src": src, "layout": lay, "cache": paths.cache(key),
         "skip_files": "^(heli_|blimp|bal_|airliner|crowds|groove)",
-        "ai_pace": 1.0, "stalls": stalls,
+        "ai_pace": 1.0, "curb_ramps": True, "stalls": stalls,
         "package": camel(base + (" " + lay if lay else "")) + "_Heat5", "name": name, "short_name": base[:20], "full_name": name, "location": loc,
         "attendance": [15000, 30000],
         "events": {s: [f"{base} {int(round(laps * mi)) if mi else laps}"[:40], laps,

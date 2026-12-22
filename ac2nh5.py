@@ -1,7 +1,9 @@
 """AC2NH5 - converts an Assetto Corsa track into its own NASCAR Heat 5 track.
 
 usage: python ac2nh5.py STEP tracks/<key>.json
-  new FOLDER   (instead of a config) write tracks/<key>.json for an Assetto Corsa track folder; --layout NAME picks a layout
+  new FOLDER   (instead of a config) write tracks/<key>.json for an Assetto Corsa track folder; --layout NAME picks a layout;
+               --from FILE takes the settings someone shared for the same track (see share)
+  share        write <key>.ac2nh5.json: this track's settings to send to someone with the same AC track (share CONFIG [FILE])
   extract      AC models / AI lines / markers -> work files in the config's cache folder
   build        the Heat 5 scene <cache>/<key>.sab, on your game's own Road America (3-20 minutes and 8 GB of memory)
   package      <cache>/package/<package>: the track's files in game layout
@@ -20,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths                                         # noqa: E402
 
-VERSION = "0.1.1"
+VERSION = "0.2"
 MEM = 12_000_000 * 1024                              # the build needs ~8 GB: stop it before the machine runs out (Linux)
 
 
@@ -125,14 +127,22 @@ def main():
         hard = resource.getrlimit(resource.RLIMIT_AS)[1]
         resource.setrlimit(resource.RLIMIT_AS, (MEM if hard == resource.RLIM_INFINITY else min(MEM, hard), hard))
     step = args[0]
+    opt = lambda k: args[args.index(k) + 1] if k in args[:-1] else None
     if step == "new":
-        return new(args[1], args[args.index("--layout") + 1] if "--layout" in args[:-1] else None)
+        if opt("--from"):
+            import ac_share
+            return print(ac_share.make_config(opt("--from"), args[1], opt("--layout")))
+        return new(args[1], opt("--layout"))
     import ac_package, ac_source
     try:
         cfg = ac_source.read_config(os.path.abspath(args[1]))
     except (OSError, ValueError) as e:
         sys.exit(f"config {args[1]}: {e}")
     pkg = os.path.join(cfg["cache"], "package", cfg["package"])
+    if step == "share":
+        import ac_share
+        out = ac_share.export(cfg, args[2] if len(args) > 2 else None)
+        return print(f"{out}\nsend this file: the other person runs  ac2nh5 new <their AC track folder> --from {os.path.basename(out)}")
     for s in ["extract", "build", "package"] if step == "all" else [step]:
         print(f"== {s} {cfg['key']}", flush=True)
         if s in ("build", "package") and not os.path.isfile(os.path.join(paths.tracks(), "roadamerica.sab")):

@@ -54,6 +54,7 @@ drive, `car_trace.csv` has every car inside that circle ten times a second. Dele
 
 | Report | Cause | Fix |
 |---|---|---|
+| Curbs shove the car sideways or stop it dead | the track's curbs are blocks with vertical sides | `"curb_ramps": true`, then `all` |
 | Road or grass looks pale or white | layered materials: the main picture is only a grey base | handled by an averaged colour. For a material that still looks wrong, see `ML_GAIN` and `ml_tint` in `ac_build.py` |
 | Black or hard patches on the ground | soft shade decals drawn as cut-outs | add their name to `skip_meshes` |
 | The wrong track's logo | the track has none and none was drawn | set `logo`, then `package` |

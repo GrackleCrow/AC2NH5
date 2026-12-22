@@ -21,6 +21,7 @@ with the game running through Proton. The Windows version has been tested under 
 - NASCAR Heat 5 (PC, Steam)
 - In the game: **H5 Core** or **H5 Track Loader**, and [H5 Track Extras](https://github.com/GrackleCrow/H5TrackExtras) from its releases page.
   Without Track Extras the AI drives into the pit wall, and the early builds included in some track packages can't prevent that.
+  Tracks that use `top_gear` or `two_levels` need Track Extras 1.1 or newer.
   These are separate mods and are not included here. Get H5 Core from the [NASCAR Heat Modding Discord](https://discord.gg/nascar-heat-5-modding-1543811899009794070).
 - Python 3.10 or newer, only if you run it from source
 - About 8 GB of free memory and 2 GB of disk space per track
@@ -83,6 +84,21 @@ venv/bin/python ac2nh5.py uninstall tracks/<key>.json
 venv/bin/python ac2nh5.py log                            # the important lines of the game's last log
 ```
 
+### Share settings for a track
+
+When you've tuned a track (AI line, pit road, gearing, names, logo), others with the same Assetto Corsa track can use your settings
+and get a track that drives the same. AC2NH5 never shares the converted track itself: each person converts their own copy.
+
+- **Share:** select the converted track and press **Share settings…**, or run `ac2nh5.py share tracks/<key>.json`. That writes
+  `<key>.ac2nh5.json`: every setting, the logo pictures, and a fingerprint of your copy of the track. No folders from your computer are in it.
+- **Use:** open your copy of the track, then press **Use shared settings…** (or drop the `.ac2nh5.json` file on the window), then
+  **Convert**. From the command line: `ac2nh5.py new ~/ac-tracks/my_track --from <key>.ac2nh5.json`.
+- If your copy is another version of the track (a different AI line or different models), you get a warning: the settings still
+  load, but a pit road or AI line tuned for one version may not fit another, so run `check` and test it.
+- A settings file from someone else is treated as untrusted: only known settings with plain values are used, and pictures only as
+  real PNG / JPEG files.
+
+
 ## What the Assetto Corsa track needs
 
 - Readable `.kn5` files. Encrypted ones are skipped; this tool never decrypts anything.
@@ -110,7 +126,7 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 | `stall_shift_out`, `pit_barrier_out`, `pit_barrier_along` | off | move the stalls into boxes behind a barrier and drop the barrier's collision |
 | `wagon_out`, `wagon_back` | 6.07, 4.0 | where the war wagon stands relative to its stall |
 | `skip_files`, `skip_meshes` | see the example | patterns for models to leave out, such as helicopters and crowds |
-| `logo`, `event_logo` | the track's own | picture files, relative to `tracks/`. Without a logo, one is drawn from the name |
+| `logo`, `event_logo` | the track's own | picture files, relative to `tracks/`. Without a logo, the track's name and each race's name are drawn as logos |
 
 ## How it works
 

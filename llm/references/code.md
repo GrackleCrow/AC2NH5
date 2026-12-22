@@ -16,6 +16,7 @@ Then use `venv/bin/python ac2nh5.py` in place of `CLI`. From source, settings fi
 | `ac_source.py` | finds the track in a folder, writes the settings (the window also uses it to unpack archives) |
 | `ac_extract.py`, `kn5x.py` | models, AI lines and markers -> `visual.pkl`, `textures.pkl`, `coll.pkl`, `race.pkl` |
 | `ac_pit.py` | builds a pit road for tracks without one, measures the tarmac's real width |
+| `ac_ramp.py` | invisible ramps at curbs with vertical sides |
 | `ac_line.py` | racing line and speeds |
 | `ac_build.py` | the scene. Runs from top to bottom; its comments give the reason for each rule |
 | `unity_write.py`, `dds_tex.py` | write Unity objects and textures |

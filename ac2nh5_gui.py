@@ -54,6 +54,11 @@ class Main(QWidget):
         for txt, fn in (("Open folder…", self.pick_folder), ("Open archive…", self.pick_archive)):
             b = QPushButton(txt); b.clicked.connect(fn); row.addWidget(b)
         row.addStretch(1)
+        self.b_from = QPushButton("Use shared settings…"); self.b_from.clicked.connect(self.use_shared)
+        self.b_from.setToolTip("settings someone shared for this same track (a .ac2nh5.json file): open the track first")
+        self.b_share = QPushButton("Share settings…"); self.b_share.clicked.connect(self.share)
+        self.b_share.setToolTip("save this converted track's settings as a file for someone with the same Assetto Corsa track")
+        row.addWidget(self.b_from); row.addWidget(self.b_share)
         top.addLayout(row)
 
         split = QSplitter(Qt.Horizontal); top.addWidget(split, 1)
@@ -160,9 +165,49 @@ class Main(QWidget):
         if p:
             self.load_path(p)
 
+    def use_shared(self, path=None):
+        if self.busy():
+            return self.say("Busy - wait for the current step or press Stop.")
+        if not self.src or not os.path.isdir(self.src):
+            return self.say("Open your copy of the track first (drop its folder or archive), then load the shared settings.")
+        if not path:
+            path, _ = QFileDialog.getOpenFileName(self, "Shared track settings", self.st.get("last_dir", os.path.expanduser("~/Downloads")),
+                                                  "AC2NH5 settings (*.ac2nh5.json *.json)")
+        if not path:
+            return
+        import ac_share
+        i = self.lay.currentIndex(); lay = self.lays[i]["layout"] if 0 <= i < len(self.lays) else None
+        try:
+            out = ac_share.make_config(path, self.src, lay, log=self.add_log)
+        except SystemExit as e:
+            return self.say(f"Shared settings not used: {e}")
+        except Exception as e:
+            return self.say(f"Could not read the shared settings: {e}")
+        self.fill_done(); self.select_done(out)
+        self.say(f"Shared settings loaded into {os.path.basename(out)} - see the log for warnings, then Convert.")
+
+    def share(self):
+        if self.busy() or not self.cur_cfg:
+            return self.say("Select a converted track first.")
+        path = ac_source.config_path(self.cur_cfg["key"])
+        if not os.path.exists(path):
+            return self.say("Convert the track first: only saved settings can be shared.")
+        out, _ = QFileDialog.getSaveFileName(self, "Save shared settings", os.path.join(self.st.get("last_dir", os.path.expanduser("~")),
+                                             self.cur_cfg["key"] + ".ac2nh5.json"), "AC2NH5 settings (*.ac2nh5.json)")
+        if not out:
+            return
+        import ac_share
+        try:
+            out = ac_share.export(ac_source.read_config(path), out)
+        except SystemExit as e:
+            return self.say(f"Not shared: {e}")
+        self.say(f"Saved {out}. Send it to someone with the same Assetto Corsa track: they open the track, then 'Use shared settings…'.")
+
     def load_path(self, p):
         if self.busy():
             return self.say("Busy - wait for the current step or press Stop.")
+        if p.lower().endswith(".json"):
+            return self.use_shared(p)
         self.st["last_dir"] = os.path.dirname(p.rstrip("/\\")); self.save_st()
         top = p
         if os.path.isfile(p):

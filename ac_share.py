@@ -25,7 +25,7 @@ MAX_FILE = 16 * 1024 * 1024
 KNOWN = {
     "_note", "key", "layout", "package", "name", "short_name", "full_name", "location", "attendance", "events", "hours", "skies",
     "credits", "version", "length_mi", "id", "donor", "skip_files", "skip_meshes", "ai_pace", "ai_line", "lap", "lap_pairs_max",
-    "curb_ramps", "stalls", "stalls_spread", "stall_shift_out", "max_cars", "top_gear", "two_levels", "restart_m", "car_gap",
+    "curb_ramps", "track_limits", "stalls", "stalls_spread", "stall_shift_out", "max_cars", "top_gear", "two_levels", "restart_m", "car_gap",
     "car_clear", "entry_lead", "pit_site", "pit_edge", "pit_split", "pit_split_max", "pit_barrier_out", "pit_barrier_along",
     "pit_banners", "wagon_out", "wagon_back", "logo", "event_logo", "wide_edges", "start_spread", "start_line",
 }

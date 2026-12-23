@@ -43,6 +43,9 @@ These log lines are harmless: `Missing track image`, `LoadingScreens project is 
 | Report | Cause | Fix |
 |---|---|---|
 | The whole road drives and smokes like dirt | AC2NH5 0.2 and older cut surface names at a "-" (Spa, Nordschleife endurance) and took the road for grass. `check` in 0.2.1 warns when the racing line is not on tarmac | update to 0.2.1, run `CLI all CFG`, install again |
+| `extract` ends with "need at least one array to concatenate", or finds no asphalt | the track names its physics meshes in small letters (`01road`); 0.2.1 and older only read capitals | update to 0.2.2 |
+| Grass or sand is white or pale grey | the colour is only in the grass material's second picture (`txVariation`); 0.2.1 and older ignored it | update to 0.2.2, run `CLI all CFG`, install again |
+| Penalty for a car that did not cut, or cutting is too cheap | the `track_limits` zones | `{"off": 5}` moves them further out, `{"save": 15}` keeps only bigger cuts, `false` turns them off; then `CLI all CFG` |
 | The AI is slow everywhere | Assetto Corsa's AI lap was driven with a road car. `check` shows cornering far below 1.4 g (it warns under 1.1) | `"ai_line": true`, if the `extract` log shows a faster lap with it; else `ai_pace` |
 | The AI is a little slow | - | `ai_pace` 0.96, or `lat_g` 1.5 with `ai_line`. More engine power doesn't make this AI faster: it follows its recorded lap |
 | Two wheels off the road | the AI line is under 1.7 m from the edge, or the file claims more road than there is | `"ai_line": true` (margin 2.1). If it is on already, `{"margin": 2.3}`. A road under 5 m wide leaves no room |

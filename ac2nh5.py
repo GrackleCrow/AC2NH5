@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths                                         # noqa: E402
 
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 MEM = 12_000_000 * 1024                              # the build needs ~8 GB: stop it before the machine runs out (Linux)
 
 

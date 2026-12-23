@@ -56,6 +56,9 @@ With `ai_line`, don't also set `lap`: the computed lap already fits the line.
 `curb_ramps`: `true` puts invisible ramps in front of curbs and road edges with vertical sides (steps of 3-35 cm), so they no longer shove or stop a car. Only for blocky curbs (street tracks such as 17 Mile Drive): where the curbs are already sloped, leave it off, because AI cars crossing a ramp side by side can flip (modern Monza). Or
 `{"low_max": 0.35, "slope": 6, "run_max": 1.0}`. Needs `extract`. On in new settings files.
 
+`track_limits`: `true` places Heat 5's own course penalty zones (the car is slowed to a stop for 2 s) 3.5 m past the surfaces Assetto Corsa marks as valid track, only where a short cut
+saves 6 m or more and no wall blocks it. Running wide on the outside of a bend is free. `{"off": 5}` is more lenient, `{"save": 15}` keeps only bigger cuts. Needs `extract`. Off by default.
+
 `ai_line` isn't always faster. The `extract` log says `AI line: ... lap 432.8 -> 328.0 s`: before and after. When a racing car drove Assetto Corsa's lap, the computed one can be
 slower (Lime Rock Park: 50.7 -> 52.8 s). Then use it only to keep cars on the road, with `ai_pace` for the speed, or leave it off.
 

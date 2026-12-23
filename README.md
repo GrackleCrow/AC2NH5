@@ -105,7 +105,7 @@ and get a track that drives the same. AC2NH5 never shares the converted track it
 - `ai/fast_lane.ai` for the layout
 - `ai/pit_lane.ai` and `AC_PIT_n` markers for the pit stalls. Without a pit lane file, a pit road is built beside a straight.
 - `AC_TIME_0_L` / `AC_TIME_0_R` are used for start/finish when present.
-- Physics meshes with Assetto Corsa's usual names (`1ROAD`, `1KERB`, `1GRASS`, `1WALL`, …)
+- Physics meshes with Assetto Corsa's usual names (`1ROAD`, `1KERB`, `1GRASS`, `1WALL`, …), in capital or small letters
 
 ## Settings
 
@@ -116,6 +116,7 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 | `lap` | AC's AI lap | target lap in seconds for `cup`, `xfinity`, `truck` (practice goal and AI speed) |
 | `ai_pace` | 1.0 | multiplies those lap times; 0.96 makes the AI 4 % faster |
 | `ai_line` | on without a pit lane file | computes the AI's racing line and speeds, for tracks whose AI lap is slow or too close to the edge. `true`, or `{"margin": 2.1, "lat_g": 1.4}` |
+| `track_limits` | off | "Track limits" in the window: puts Heat 5's own course penalty where cutting the course saves distance, read from the surfaces Assetto Corsa counts as valid track. Running wide is free. `true`, or `{"off": 3.5, "save": 6}` (metres past the track; distance a cut must save) |
 | `pit_site` | found by itself | where to build a missing pit road: `[start, length, "left"]` in metres along the lap |
 | `stalls`, `max_cars` | the track's pit boxes, up to 40 | pit stalls, and the field size for a track with fewer than 40 |
 | `restart_m` | 70 % of the straight, 40–105 | where the leader goes green, in metres before the line |
@@ -135,6 +136,7 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 | `ac_source.py` | finds the track in a folder or archive, writes its config |
 | `ac_extract.py`, `kn5x.py` | reads the models, AI lines and markers |
 | `ac_pit.py`, `ac_line.py` | builds a missing pit road, computes an AI line |
+| `ac_limits.py` | track limits: where the course penalty zones go |
 | `ac_check.py` | checks, pit road map, game log |
 | `ac_build.py`, `unity_write.py`, `dds_tex.py` | builds the Heat 5 scene (`.sab`) |
 | `ac_package.py` | maps, track outline, pictures and `slot.txt` |

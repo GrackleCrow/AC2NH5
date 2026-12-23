@@ -109,6 +109,8 @@ def length_mi(v):
     if not m or float(m.group(1)) <= 0:
         return None
     x = float(m.group(1)); u = m.group(2) or ("m" if x > 100 else "km")
+    if u == "m" and x < 50:                                                   # "5.543m" (Sepang): kilometres with a typo
+        u = "km"
     return x / 1609.34 if u == "m" else x / 1.60934 if u == "km" else x
 
 

@@ -105,6 +105,14 @@ STALL_SHIFT_OUT = float(cfg.get("stall_shift_out", 0.0))
 # stall 0 = the box nearest the pit exit, like every stock track (the player gets a front one; without a pace car stall the game puts the
 # pace car 10 m ahead of stall 0, which is on top of another car when the numbers run the other way)
 _pk = [int(np.argmin(np.linalg.norm((race["pit"]["mid"] - np.asarray(s_[0]))[:, [0, 2]], axis=1))) for s_ in race["stalls"]]
+_ps = np.r_[0, np.cumsum(np.linalg.norm(np.diff(race["pit"]["mid"][:, [0, 2]], axis=0), axis=1))]; _fs = race["fast"]["mid"][:, [0, 2]]
+_flap = float(np.linalg.norm(np.diff(_fs, axis=0), axis=1).sum())
+if _pk and _ps[-1] > 0.7 * _flap:                                  # a pit file over a whole lap passes the stalls twice: match them all to the same pass
+    _q = np.sort(_pk); _q = max(np.split(_q, np.where(np.diff(_ps[_q]) > 0.3 * _flap)[0] + 1), key=len); _in = np.where(np.abs(_ps - _ps[_q[len(_q) // 2]]) < 0.3 * _flap)[0]
+    _pk = [int(_in[np.argmin(np.linalg.norm((race["pit"]["mid"][_in] - np.asarray(s_[0]))[:, [0, 2]], axis=1))]) for s_ in race["stalls"]]
+if len(_pk) > 2 and _pk != sorted(_pk) and _pk != sorted(_pk, reverse=True):      # Sepang: boxes 22-25 stand before box 0; added stalls would land on them
+    _o = sorted(range(len(_pk)), key=lambda i_: -_pk[i_]); race["stalls"] = [race["stalls"][i_] for i_ in _o]; _pk = [_pk[i_] for i_ in _o]
+    log("stalls: the track's boxes are not numbered in a row -> sorted along pit road, stall 0 at the pit exit")
 if len(_pk) > 1 and _pk[-1] > _pk[0]:
     race["stalls"] = list(race["stalls"])[::-1]; log("stalls: numbered from the pit entry -> turned round, stall 0 at the pit exit")
 if cfg.get("pit_barrier_out") and "walls" in coll:
@@ -332,6 +340,12 @@ for mat, g in sorted(vis.items()):
                 c_ = tuple(float(x) * albedo_scale for x in (np.array(c_) * (1 - a_) + a_))
                 log(f"  detail {mat}: diffuse alpha {a_:.2f} -> colour x {np.round(c_, 2).tolist()}")
             colour = c_ or colour
+        if g.get("variation") and image(g["variation"][0]) is not None:
+            _pa = np.asarray(img.convert("RGBA"), float).reshape(-1, 4); _pa = _pa[_pa[:, 3] > 25] if alpha and (_pa[:, 3] > 25).any() else _pa; _dm = _pa[:, :3].mean(0)
+            if _dm.max() - _dm.min() < 0.1 * _dm.max():              # only a colourless picture: elsewhere the picture has its own colour and looks right as it is
+                c_ = np.asarray(image(g["variation"][0]).convert("RGB"), float).reshape(-1, 3).mean(0) / 255.0 * g["variation"][1]
+                c_ = c_ / max(1.0, c_.max()) * albedo_scale; colour = tuple(float(x) for x in c_)
+                log(f"  grass {mat}: grey picture, colour from its variation picture x {g['variation'][1]:.1f} -> {c_.round(2).tolist()}")
     else:
         enc = dds_tex.encode(dds_tex.solid((int(200 * albedo_scale),) * 3 + (255,), 8), "albedo", 8, force=dds_tex.DXT1)
         tex = X.texture(tex_proto, f"AC_{mat}_solid", (enc[0], enc[1], enc[2], enc[3], enc[4]), 1)
@@ -691,6 +705,21 @@ _out = np.array([np.linalg.norm((x - _fm[j])[[0, 2]]) - _fhw[j]          # neare
                  for x in pm for j in [_nearest_track(_fm, x)]])
 _sl = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pm, axis=0), axis=1))]
 _off = np.where(_out > 1.0)[0]
+# some authors recorded pit_lane.ai over a whole lap (Sepang: pits, then the lap, past the pits again: 6.7 km). Only the stretch off the track around the
+# stalls is pit road: it ends where the line has been back on the track for PIT_BACK m
+_pit_lap = float(np.linalg.norm(np.diff(np.asarray(fa["mid"], float)[:, [0, 2]], axis=0), axis=1).sum()); PIT_BACK = 60.0
+if len(_off) and race["stalls"] and _sl[-1] > 0.7 * _pit_lap:
+    _k = [int(np.argmin(np.linalg.norm((pm - s_[0])[:, [0, 2]], axis=1))) for s_ in race["stalls"]]
+    def _edge(i, step):
+        last = i
+        while 0 <= i < len(pm) and abs(_sl[i] - _sl[last]) <= PIT_BACK:
+            if _out[i] > 1.0: last = i
+            i += step
+        return last
+    _k = np.sort(_k); _grp = np.split(_k, np.where(np.diff(_sl[_k]) > 0.3 * _pit_lap)[0] + 1); _k = max(_grp, key=len)   # stalls matched to both passes: the pass with more
+    _e0, _e1 = _edge(int(_k[len(_k) // 2]), -1), _edge(int(_k[len(_k) // 2]), 1); _keep = _off[(_off >= _e0) & (_off <= _e1)]
+    if len(_keep) > 2 and _e0 <= _k[0] and _e1 >= _k[-1]:          # never cut stalls off
+        log(f"pit lane: the file covers {_sl[-1]:.0f} m of a {_pit_lap:.0f} m lap -> only the part around the stalls is used, {_sl[_e0]:.0f}..{_sl[_e1]:.0f} m"); _off = _keep
 if len(_off):
     _a = int(np.searchsorted(_sl, _sl[_off[0]] - PIT_LEAD)); _b = int(np.searchsorted(_sl, _sl[_off[-1]] + PIT_LEAD))
     _a = max(_a, 0); _b = min(_b, len(pm) - 1)
@@ -793,6 +822,7 @@ if len(spos) < N_STALLS:
         if g0 is None or gc is None or abs(gc - g0) > 0.8: why = "no ground"
         elif _clear(x) < CAR_CLEAR - 0.3: why = "too close to a wall"
         elif d_lane < PIT_HALF + 1.5: why = "would sit in the lane"
+        elif np.linalg.norm((x - (e0 + dv * spacing * _n[_side]))[[0, 2]]) > 3.0: why = "a wall pushes it out of the row"
         elif d_lane - STALL_OUT > 17.5: why = "too far from the lane (game limit 20 m to a pit line node)"
         if why or _n[_side] > 8:
             log(f"  {('stall 0', 'last AC stall')[_side]} end: no more stalls ({why or 'max 8'})")
@@ -1141,6 +1171,30 @@ for pid, o in scene.objects.items():
         f"lateral {lat:+.1f} m -> {c2.round(1).tolist()}, size {(_sz * sc).round(1).tolist()}, within 1 m of the racing surface {_on}/81"
         + (f", slid {_moved:.0f} m along pit road" if _moved else "") + (f", length x{_zs}" if _zs != 1.0 else "")
         + ("  WARNING: still on the racing surface" if name.startswith(("WallEntry", "PitEntryWarn")) and _on else ""))
+
+# track limits (ac_limits): Heat 5's course penalty = a trigger box of surface type 1001 among the children of PhysDLLData, like the pit boxes
+if race.get("limits"):
+    _mb = next(o_ for o_ in mono("MGISurfaceType") if go_name(o_.read(check_read=False).m_GameObject.path_id).startswith("WallExit"))
+    _raw = _mb.get_raw_data(); _gx = scene.objects[_mb.read(check_read=False).m_GameObject.path_id]; _gt = S.tree(_gx)
+    _kids = {scene.objects[c_["component"]["m_PathID"]].type.name: scene.objects[c_["component"]["m_PathID"]] for c_ in _gt["m_Component"]}
+    _ftr = S.tree(_kids["Transform"])["m_Father"]["m_PathID"]; _Pinv = np.linalg.inv(world_of(_ftr)); _new = []
+    for n_, (a_, b_, y0_, y1_) in enumerate(race["limits"]):
+        dx_, dz_ = b_ - a_; L_ = float(np.hypot(dx_, dz_)); a2 = np.arctan2(dx_, dz_); Wn = np.eye(4)
+        Wn[:3, :3] = np.array([[np.cos(a2), 0, np.sin(a2)], [0, 1, 0], [-np.sin(a2), 0, np.cos(a2)]]); Wn[:3, 3] = [(a_[0] + b_[0]) / 2, (y0_ + y1_) / 2, (a_[1] + b_[1]) / 2]
+        Lm = _Pinv @ Wn; sc = np.linalg.norm(Lm[:3, :3], axis=0); q = to_quat(Lm[:3, :3] / sc)
+        gt_ = copy.deepcopy(_gt); gt_["m_Name"] = f"TrackLimit_{n_}"; go_ = S.clone(_gx, gt_)
+        t_ = S.tree(_kids["Transform"]); t_.update(m_GameObject=pp(0, go_.path_id), m_Children=[], m_LocalPosition=dict(zip("xyz", map(float, Lm[:3, 3]))),
+                                                 m_LocalRotation=dict(zip("xyzw", map(float, q))), m_LocalScale=dict(zip("xyz", map(float, sc))))
+        x_ = S.tree(_kids["BoxCollider"]); x_.update(m_GameObject=pp(0, go_.path_id), m_IsTrigger=True, m_Center=dict(x=0.0, y=0.0, z=0.0),
+                                                   m_Size=dict(x=1.0, y=y1_ - y0_, z=L_ + 0.6))
+        tr_ = S.clone(_kids["Transform"], t_); bx_ = S.clone(_kids["BoxCollider"], x_)
+        mb_ = copy.copy(_mb); mb_.path_id = S.next_id; S.next_id += 1; scene.objects[mb_.path_id] = mb_; S.O[mb_.path_id] = mb_; S.new_ids.append(mb_.path_id)
+        mb_.set_raw_data(_raw[:4] + struct.pack("<q", go_.path_id) + _raw[12:-4] + struct.pack("<i", 1001))
+        _swap = {_kids["Transform"].path_id: tr_.path_id, _kids["BoxCollider"].path_id: bx_.path_id, _mb.path_id: mb_.path_id}
+        gt_["m_Component"] = [dict(component=pp(0, _swap[c_["component"]["m_PathID"]])) for c_ in gt_["m_Component"] if c_["component"]["m_PathID"] in _swap]
+        S.save(go_, gt_); _new.append(tr_.path_id)
+    _fd_ = S.tree(scene.objects[_ftr]); _fd_["m_Children"] = _fd_["m_Children"] + [pp(0, p_) for p_ in _new]; S.save(scene.objects[_ftr], _fd_)
+    log(f"track limits: {len(_new)} course penalty zones placed")
 
 # restart / green flag point: the game takes the distance from the object PhysDLLData/FlagOffset to the nearer end of the start /
 # finish line; the leader goes green that far before it. Stock: Road America 105 m, Watkins Glen 51, Sonoma 93, Martinsville 77

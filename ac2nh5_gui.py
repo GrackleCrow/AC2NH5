@@ -4,7 +4,7 @@ NASCAR Heat 5 (game closed). Each step runs ac2nh5.py in its own process.
 import os, sys, glob, signal, datetime
 from PySide6.QtCore import Qt, QProcess, QTimer
 from PySide6.QtGui import QFont, QTextCursor
-from PySide6.QtWidgets import (QApplication, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
                                QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QFileDialog, QMessageBox, QGroupBox,
                                QListWidget, QListWidgetItem, QSplitter, QGridLayout)
 
@@ -91,6 +91,10 @@ class Main(QWidget):
         self.stalls.setToolTip("pit stalls (AC pit boxes, max 40). Under 40 caps the field - needs H5 Track Extras"); f.addRow("Pit stalls", self.stalls)
         self.pace = QDoubleSpinBox(); self.pace.setRange(0.8, 1.2); self.pace.setSingleStep(0.01); self.pace.setDecimals(2)
         self.pace.setToolTip("AI lap time multiplier: 0.96 = 4 % faster"); f.addRow("AI lap time ×", self.pace)
+        self.limits = QCheckBox("penalty for cutting the course")
+        self.limits.setToolTip("reads which surfaces Assetto Corsa counts as track and puts Heat 5's own course penalty where a short cut saves distance.\n"
+                               "The car is slowed to a stop for 2 seconds. Running wide is free. Convert again after changing this")
+        f.addRow("Track limits", self.limits)
         grid = QGridLayout(); grid.addWidget(QLabel("Race name"), 0, 1); grid.addWidget(QLabel("Laps"), 0, 2); grid.addWidget(QLabel("Lap time s (blank = AC AI)"), 0, 3)
         self.ev = {}
         for i, (s, label) in enumerate(ac_source.SERIES, 1):
@@ -271,6 +275,7 @@ class Main(QWidget):
     def _show_cfg(self, c):
         self.name.setText(c["name"]); self.short.setText(c.get("short_name", c["name"])); self.loc.setText(c.get("location", ""))
         self.key.setText(c["key"]); self.stalls.setValue(int(c.get("stalls", 40))); self.pace.setValue(float(c.get("ai_pace", 1.0)))
+        self.limits.setChecked(bool(c.get("track_limits")))
         lap = c.get("lap", {})
         for s, (n, l, t) in self.ev.items():
             e = c.get("events", {}).get(s, ["", 50, ""])
@@ -308,6 +313,10 @@ class Main(QWidget):
         else:
             c.pop("max_cars", None)
         c["ai_pace"] = round(self.pace.value(), 3)
+        if self.limits.isChecked():
+            c["track_limits"] = c.get("track_limits") or True          # keeps {"off": ...} from a hand-edited config
+        else:
+            c.pop("track_limits", None)
         ev, lap = {}, {}
         for s, (n, l, t) in self.ev.items():
             laps = l.value(); ev[s] = [n.text().strip() or c["name"], laps, f"{int(round(laps * .35))} {int(round(laps * .7))} 0"]

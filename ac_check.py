@@ -21,7 +21,7 @@ class Scene:
     """the race data of a .sab, in world coordinates"""
     def __init__(self, path):
         import UnityPy
-        self.env = UnityPy.load(path); self.lines, self.ghosts, self.boxes, self.solid = {}, [], [], []; self.sf = self.stalls = None; self.objs = {}
+        self.env = UnityPy.load(path); self.lines, self.ghosts, self.boxes, self.solid = {}, [], [], []; self.limits = []; self.sf = self.stalls = None; self.objs = {}
         for o in self.env.objects:
             self.objs[(id(o.assets_file), o.path_id)] = o
         for o in self.env.objects:
@@ -30,6 +30,8 @@ class Scene:
                 if nm and TRIGGERS.match(nm):
                     c, s = (np.array([d[k][a] for a in "xyz"]) for k in ("m_Center", "m_Size"))
                     self.boxes.append((nm, self._w(self._mat(g), c + s * np.array([[x, 0, z] for x, z in ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5))]))))
+                elif nm and nm.startswith("TrackLimit_"):
+                    M = self._mat(g); z = d["m_Size"]["z"] / 2; self.limits.append(self._w(M, np.array([[0, 0, u * z] for u in np.linspace(-1, 1, 9)])))
                 elif d["m_Enabled"] and not d["m_IsTrigger"] and g:       # a solid box: an invisible wall when it stands on the road
                     c, s = (np.array([d[k][a] for a in "xyz"]) for k in ("m_Center", "m_Size")); self.solid.append((nm, self._mat(g), c, np.abs(s) / 2))
             if o.type.name != "MonoBehaviour":
@@ -141,6 +143,14 @@ def check(sab, log=print, cfg=None):
     say(all(ban), f"{sum(map(bool, ban))} of {len(ban)} stalls have a pit wall banner (no banner: no war wagon)", "WARN")
     if cfg is not None:
         field = int(cfg.get("max_cars", 40)); say(field <= len(X), f"field of {field} cars for {len(X)} stalls (more cars than stalls: crash; max_cars, or fewer / more stalls)")
+    _rp = os.path.join(os.path.expanduser(cfg["cache"]), "race.pkl") if cfg is not None else ""
+    want = len(pickle.load(open(_rp, "rb")).get("limits") or []) if os.path.isfile(_rp) else len(S.limits)
+    if S.limits or want:
+        from scipy.spatial import cKDTree
+        Q = np.concatenate(S.limits)[:, [0, 2]] if S.limits else np.zeros((0, 2)); far = lambda L: float(cKDTree(np.asarray(L)[:, [0, 2]]).query(Q)[0].min()) if len(Q) else 0.0
+        g_ = far(S.ghosts[0][1]) if S.ghosts else 99.0; p_ = far((S.lines["PitLine1"][0] + S.lines["PitLine1"][1]) / 2) if "PitLine1" in S.lines else 99.0
+        say(len(S.limits) == want and g_ > 4 and p_ > 4, f"track limits: {len(S.limits)} of {want} penalty zones, {g_:.1f} m or more from the AI's lap, {p_:.1f} m from its pit lane "
+            "(under 4 m: cars get the penalty for driving normally)")
     grid = lambda B: np.stack([(B[0] * (1 - u) + B[1] * u) * (1 - v) + (B[3] * (1 - u) + B[2] * u) * v for u in np.linspace(0, 1, 9) for v in np.linspace(0, 1, 9)])
     for nm, B in S.boxes:
         if nm.startswith("WallExit"):

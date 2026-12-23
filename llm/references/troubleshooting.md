@@ -42,6 +42,7 @@ These log lines are harmless: `Missing track image`, `LoadingScreens project is 
 
 | Report | Cause | Fix |
 |---|---|---|
+| The whole road drives and smokes like dirt | AC2NH5 0.2 and older cut surface names at a "-" (Spa, Nordschleife endurance) and took the road for grass. `check` in 0.2.1 warns when the racing line is not on tarmac | update to 0.2.1, run `CLI all CFG`, install again |
 | The AI is slow everywhere | Assetto Corsa's AI lap was driven with a road car. `check` shows cornering far below 1.4 g (it warns under 1.1) | `"ai_line": true`, if the `extract` log shows a faster lap with it; else `ai_pace` |
 | The AI is a little slow | - | `ai_pace` 0.96, or `lat_g` 1.5 with `ai_line`. More engine power doesn't make this AI faster: it follows its recorded lap |
 | Two wheels off the road | the AI line is under 1.7 m from the edge, or the file claims more road than there is | `"ai_line": true` (margin 2.1). If it is on already, `{"margin": 2.3}`. A road under 5 m wide leaves no room |

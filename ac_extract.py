@@ -14,8 +14,8 @@ import os, re, pickle, collections
 import numpy as np
 import kn5x
 
-SURF_WORDS = [(r"WALL|FENCE|BARRIER", "walls"), (r"KERB|CURB|RUMBLE", "curbs"), (r"SAND|GRAVEL|TRAP", "sand"),
-              (r"GRASS|CARPET|CUT|DIRT|TURF|GROUND|EXTRA", "grass"), (r"ROAD|ASPHALT|PIT|TARMAC|CONCRETE|TRACK", "asphalt")]
+SURF_WORDS = [(r"WALL|FENCE|BARRIER", "walls"), (r"KERB|KRB|CURB|CRB|RUMBLE", "curbs"), (r"SAND|GRAVEL|TRAP", "sand"),
+              (r"GRASS|GRS|CARPET|CRP|DIRT|TURF|GROUND|EXTRA", "grass"), (r"ROAD|ASPHALT|PIT|TARMAC|CONCRETE|TRACK", "asphalt")]
 PHYS = re.compile(r"^\d+([A-Z]+)")
 UNK_WORDS = [({"WALL", "WALLS", "BARRIER", "FENCE"}, "walls"), ({"KERB", "KERBS", "CURB", "CURBS"}, "curbs"),
              ({"SAND", "GRAVEL"}, "sand"), ({"GRASS", "TURF"}, "grass"),
@@ -27,21 +27,27 @@ def first(*paths):
 
 
 def surfaces(src, layout):
-    """surfaces.ini KEY -> Heat 5 role: by its name first, else by its flags (valid track = asphalt, dirt = grass)"""
+    """surfaces.ini KEY -> Heat 5 role: by its name first, else by its flags (valid track, or clean and grippy = asphalt; dirt = sand; else grass)"""
     p = first(os.path.join(src, layout, "data", "surfaces.ini") if layout else None, os.path.join(src, "data", "surfaces.ini"))
     # AC's own defaults (assettocorsa/system/data/surfaces.ini: ROAD GRASS KERB SAND) - tracks use them without listing them
     roles = {"WALL": "walls", "ROAD": "asphalt", "GRASS": "grass", "KERB": "curbs", "SAND": "sand"}
     if not p:
         return roles
     for sec in re.split(r"\n(?=\[)", open(p, errors="replace").read()):
-        m = re.search(r"KEY=(\w+)", sec)
+        # the whole key: Spa has "ASPH-SPA_BLACK" (the road) and "ASPH-CUT-B"; cut at the "-" both were "ASPH" and the last one made the whole road grass
+        m = re.search(r"^\s*KEY\s*=\s*([^\s;]+)", sec, re.M | re.I)
         if not m:
             continue
         key = m.group(1).upper()
         role = next((r for pat, r in SURF_WORDS if re.search(pat, key)), None)
         if role is None:
-            valid = re.search(r"IS_VALID_TRACK=1", sec); dirt = re.search(r"DIRT_ADDITIVE=([\d.]+)", sec)
-            role = "asphalt" if valid else "sand" if dirt and float(dirt.group(1)) > 0.5 else "grass"
+            wav = re.search(r"^\s*WAV\s*=\s*(grass|sand)", sec, re.M | re.I)      # AC plays its grass / sand sound: "CUTGRA"
+            role = wav.group(1).lower() if wav else None
+        if role is None:
+            num = lambda k, d: float((re.search(rf"^\s*{k}\s*=\s*(\d*\.?\d+)", sec, re.M | re.I) or [0, d])[1])
+            dirt = num("DIRT_ADDITIVE", 0)
+            # not valid track but clean and as grippy as road = tarmac run-off ("OUT", "ASPH-CUT-B")
+            role = "asphalt" if num("IS_VALID_TRACK", 0) == 1 or (dirt == 0 and num("FRICTION", 0) >= 0.9) else "sand" if dirt > 0.5 else "grass"
         roles[key] = role
     return roles
 

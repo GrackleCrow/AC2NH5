@@ -98,6 +98,17 @@ def _index(m, x):
     i = int(np.linalg.norm(m + t[:, None] * ab - x, axis=1).argmin()); return i + t[i]
 
 
+def on_road(coll, line, step=20):
+    """share of AC's racing line whose highest ground is tarmac or kerb, and what is under the rest"""
+    from ac_pit import Grid2D
+    grids = {k: Grid2D(*coll[k]) for k in coll if k != "walls" and len(coll[k][1])}; under = {}
+    for x, y, z in np.asarray(line, float)[::step]:
+        h = [(q[0], k) for k, g in grids.items() for q in g.ray_down_all(x, z, y + 1.0, 4.0)]
+        top = max(h)[0] if h else 0; on = {k for v, k in h if v > top - 0.02}; k = next((r for r in ("asphalt", "curbs", "grass", "sand") if r in on), "nothing"); under[k] = under.get(k, 0) + 1
+    n = max(sum(under.values()), 1)
+    return (under.get("asphalt", 0) + under.get("curbs", 0)) / n, {k: round(v / n, 2) for k, v in under.items()}
+
+
 def check(sab, log=print, cfg=None):
     """prints PASS / WARN / FAIL lines; returns the number of FAILs"""
     S = Scene(sab); n = dict(PASS=0, WARN=0, FAIL=0)
@@ -159,6 +170,12 @@ def check(sab, log=print, cfg=None):
             "(under 1.7 on a narrow road: wheels in the grass, see ai_line; stock tracks run to the kerbs)", "WARN")
         say(np.percentile(g_, 99) > 1.1, f"{nm} AI lap {lap:.1f} s, {np.linalg.norm(np.diff(G, axis=0), axis=1).sum() / lap * 2.237:.0f} mph average, up to "
             f"{np.percentile(g_, 99):.2f} g in corners (stock road courses: about 1.4-1.6; far less = slow AI)", "WARN")
+    pk = [os.path.join(cfg["cache"], f) for f in ("coll.pkl", "race.pkl")] if cfg is not None else []
+    if pk and all(map(os.path.isfile, pk)):
+        with open(pk[0], "rb") as f, open(pk[1], "rb") as f2:
+            share, under = on_road(pickle.load(f), pickle.load(f2)["fast"]["mid"])
+        say(share > 0.9, f"{share:.0%} of the racing line is on tarmac / kerbs, by share: {under} (far less = the road drives and smokes like dirt: "
+            "see the 'surfaces' line of extract; fine only on a real dirt road)", "WARN")
     log(f"{n['PASS']} passed, {n['WARN']} warnings, {n['FAIL']} failed"); return n["FAIL"]
 
 

@@ -106,7 +106,7 @@ and get a track that drives the same. AC2NH5 never shares the converted track it
 
 - Readable `.kn5` files. Encrypted ones are skipped; this tool never decrypts anything.
 - `ai/fast_lane.ai` for the layout
-- `ai/pit_lane.ai` and `AC_PIT_n` markers for the pit stalls. Without a pit lane file, a pit road is built beside a straight.
+- `ai/pit_lane.ai` and `AC_PIT_n` markers for the pit stalls. Without a pit lane file, the pit lane is worked out from the pit boxes, the tarmac and the walls. If the track has no pit road at all, one is built beside a straight, with fewer stalls where there isn't room for 40.
 - `AC_TIME_0_L` / `AC_TIME_0_R` are used for start/finish when present.
 - Physics meshes with Assetto Corsa's usual names (`1ROAD`, `1KERB`, `1GRASS`, `1WALL`, …), in capital or small letters
 
@@ -159,7 +159,7 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 |---|---|
 | `ac_source.py` | finds the track in a folder or archive, writes its config |
 | `ac_extract.py`, `kn5x.py` | reads the models, AI lines and markers |
-| `ac_pit.py`, `ac_line.py` | builds a missing pit road, computes an AI line |
+| `ac_pit.py`, `ac_pitline.py`, `ac_line.py` | builds a missing pit road, finds the pit lane of a pit road without an AI file, computes an AI line |
 | `ac_limits.py` | track limits: where the course penalty zones go |
 | `ac_check.py` | checks, pit road map, game log |
 | `ac_build.py`, `unity_write.py`, `dds_tex.py` | builds the Heat 5 scene (`.sab`) |

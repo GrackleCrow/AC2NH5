@@ -101,7 +101,7 @@ def run(cfg, log=print):
     n_mesh = n_skip = 0
     valid = {False: [], True: []}; vkeys = ac_limits.valid_keys(open(sp, errors="replace").read() if (sp := surfaces_ini(SRC, LAYOUT)) else "")
     unk = {}; low = collections.defaultdict(lambda: ([], []))
-    agree = [0, 0]
+    agree = [0, 0]; seen = {}; n_same = 0
     for f, pos in model_list(SRC, LAYOUT):
         p = os.path.join(SRC, f)
         if not os.path.exists(p):
@@ -147,6 +147,10 @@ def run(cfg, log=print):
                 Ts.append(T + sum(len(x) for x in Vs)); Vs.append(Vw)
             if not m["renderable"] or not m["visible"] or m["lodIn"] > 0 or skip_mesh.match(m["name"]) or not len(T):
                 n_skip += 1; continue
+            # the same mesh at the same place in another file of the track (San Diego: grandstands.kn5): drawn twice it flickers and costs frames
+            hv = (len(T), hash(np.round(Vw, 2).tobytes()), hash(np.round(m["v"]["uv"], 3).tobytes()))
+            if seen.setdefault(hv, f) != f:
+                n_same += 1; n_skip += 1; continue
             fn = np.cross(Vw[T[:, 1]] - Vw[T[:, 0]], Vw[T[:, 2]] - Vw[T[:, 0]])
             s = np.einsum("ij,ij->i", fn, Nw[T[:, 0]])
             agree[0] += int((s > 0).sum()); agree[1] += int((s < 0).sum())
@@ -182,6 +186,8 @@ def run(cfg, log=print):
             g["V"].append(Vw); g["N"].append(Nw); g["U"].append(U); g["T"].append(T + base); g["n"] += 1
             n_mesh += 1
         log(f"  {f}: {len(k['meshes'])} meshes, {len(k['textures'])} textures")
+    if n_same:
+        log(f"  {n_same} meshes are in two files of the track at the same place: used once")
     log(f"winding check: {agree[0]} triangles agree with their normals, {agree[1]} disagree")
     FLIP = agree[1] > agree[0]
     vis = {}
@@ -222,8 +228,8 @@ def run(cfg, log=print):
     pit = first(os.path.join(ai_dir, "pit_lane.ai")) if ai_dir else None
     if not fast:
         raise SystemExit("no ai/fast_lane.ai: the converter needs AC's AI line (racing line, track edges, speeds)")
-    if not pit:                                                 # public roads: ac_pit builds a pit road
-        log("no ai/pit_lane.ai: this track has no pit road -> one is built beside the track (ac_pit)")
+    if not pit:                                                 # ac_pitline finds it, or (public roads) ac_pit builds one
+        log("no ai/pit_lane.ai: looking for a pit road in the track itself")
 
     def dpos(n):
         W = dummies[n]
@@ -258,11 +264,23 @@ def run(cfg, log=print):
         race["sf"] = (race["fast"]["left"][j_], race["fast"]["right"][j_])
         log(f"start / finish: moved {moved_:.0f} m up the track from AC's timing line (config start_line {sl!r})")
     if not pit:
-        race["stalls"] = []                                     # AC_PIT_n without a pit lane = parking spots on the road
+        boxes, race["stalls"] = race["stalls"], []              # AC_PIT_n without a pit lane file: a real pit road (ac_pitline) or parking spots on the road
     elif not race["stalls"]:
         raise SystemExit("no AC_PIT_n markers: no pit stalls")
-    if not pit:
+    found = False
+    if not pit and boxes and "asphalt" in collo and not cfg.get("pit_site"):      # a real pit road that only lacks its AI file (San Diego street circuit)
+        import copy, ac_line, ac_pit, ac_pitline
+        r2 = copy.deepcopy(race); ac_pit.trim_width(r2, collo["asphalt"], log, walls=collo.get("walls"))
+        if cfg.get("ai_line"):
+            ac_line.apply(cfg, r2, collo["asphalt"], log); ac_line.widen_edges(cfg, r2, collo, log)
+        found = ac_pitline.find(cfg, vis, collo, r2, boxes, log)
+        if found:
+            race = r2
+    if found:
+        pass
+    elif not pit:
         import ac_pit
+        log("no pit road found -> one is built beside the track (ac_pit)")
         ac_pit.build(cfg, vis, textures, collo, race, log)
         for n_, d_ in (("visual", vis), ("textures", textures), ("coll", collo)):
             pickle.dump(d_, open(os.path.join(OUT, n_ + ".pkl"), "wb"), protocol=4)
@@ -284,3 +302,4 @@ def run(cfg, log=print):
         f"speeds {fa['speed'].min():.1f}..{fa['speed'].max():.1f} m/s")
     log(f"pit lane: {len(pi['mid'])} points, {np.linalg.norm(np.diff(pi['mid'], axis=0), axis=1).sum():.0f} m; "
         f"stalls {len(race['stalls'])}, grid {len(race['grid'])}")
+    return race.get("stalls_fit")

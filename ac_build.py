@@ -885,7 +885,7 @@ if _wal is not None or len(_VR):
         _gl.append(round(min(gaps), 2) if gaps else None)
         if gaps and min(gaps) < CAR_GAP:
             spos[i] = spos[i] + dl_ * (CAR_GAP - min(gaps)); _n_cg += 1
-log(f"stalls: {_n_cg} cars moved toward the lane so their whole length is {CAR_GAP} m clear of walls (smallest gap before: {min(g_ for g_ in _gl if g_ is not None):.2f} m)")
+log(f"stalls: {_n_cg} cars moved toward the lane so their whole length is {CAR_GAP} m clear of walls (smallest gap before: {min((g_ for g_ in _gl if g_ is not None), default=99.0):.2f} m)")
 fwd = np.array([np.r_[f_[0], pd[k][1], f_[2]] / np.linalg.norm(np.r_[f_[0], pd[k][1], f_[2]]) for f_, k in zip(_rowf, sk)])
 stw = spos.copy()
 for i, (s, k) in enumerate(zip(spos, sk)):

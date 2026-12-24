@@ -420,8 +420,13 @@ class Main(QWidget):
             self.queue = []; self.proc = None; self.say(f"Stopped during {step}."); self.fill_done(); self.update_buttons(); return
         if code != 0 or status == QProcess.CrashExit:
             self.queue = []; self.proc = None
-            self.say(f"{step} failed (exit {code}) - see the log. Common causes: encrypted .kn5, no pit lane AI, out of memory.")
+            self.say(f"{step} failed (exit {code}) - see the log. Common causes: encrypted .kn5, no AI line, out of memory.")
             self.fill_done(); self.update_buttons(); return
+        if step == "extract":                                          # it may have lowered stalls / max_cars (no room for 40)
+            try:
+                self.cur_cfg = ac_source.read_config(ac_source.config_path(self.cur_cfg["key"])); self.stalls.setValue(int(self.cur_cfg.get("stalls", 40)))
+            except (OSError, ValueError):
+                pass
         if not self.queue:
             done = {"package": "Converted. Press 'Install in NH5' (game closed). It shows in the Cup, Xfinity and Truck track lists"
                                + (f"; {self.cur_cfg['stalls']} stalls need H5 Track Extras." if self.cur_cfg.get("max_cars") else "."),

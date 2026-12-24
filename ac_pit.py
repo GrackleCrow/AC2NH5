@@ -181,7 +181,10 @@ def find_site(cfg, lap, vis, coll, need, log):
     g = [_samples(*coll[k]) for k in ("grass", "sand") if k in coll]
     if not g:
         raise SystemExit("no grass / sand collision beside the road: no ground to build a pit road on")
-    g = near_lap(lap, np.vstack(g), 12.0); a = near_lap(lap, _samples(*coll["asphalt"]))
+    g = near_lap(lap, np.vstack(g), 12.0)
+    if not len(g):
+        return None
+    a = near_lap(lap, _samples(*coll["asphalt"]))
     ob = [np.full((1, 3), 1e7)]
     for m, x in vis.items():
         nm = m.split(":", 1)[-1]
@@ -205,7 +208,7 @@ def find_site(cfg, lap, vis, coll, need, log):
                 if best is None or sc < best[0]:
                     best = (sc, float(st[i]), float(L), side, turn, float(np.percentile(dh[k], 90)), float(bad[k].mean()))
     if best is None:
-        raise SystemExit("no pit road and no free, level stretch beside the track for a new one - choose one with \"pit_site\" in the config")
+        return None
     log(f"pit road site: {best[1]:.0f}..{best[1] + best[2]:.0f} m of the lap, {'right' if best[3] > 0 else 'left'} side, bends {best[4]:.0f} deg, "
         f"ground within {best[5]:.1f} m of the road's height, things in the way {best[6]:.2f} (score {best[0]:.1f})")
     return best[1], best[2], best[3]
@@ -256,8 +259,18 @@ def build(cfg, vis, textures, coll, race, log=print):
     import ac_line
     ac_line.apply(cfg, race, coll["asphalt"], log)
     lap = Lap(race); N = int(cfg.get("stalls", 40))
-    row = (N - 1) * SPACING; full = ENTRY + GAP_IN + row + GAP_OUT + EXIT
-    s0, L, side = find_site(cfg, lap, vis, coll, [full + 60, full + 30, full], log)
+    # no room for that many boxes: fewer, on a shorter pit road (ac2nh5.py then sets stalls / max_cars in the track's settings)
+    for n in [N] + [x for x in (32, 26, 20, 16, 12) if x < N and not cfg.get("pit_site")]:
+        row = (n - 1) * SPACING; full = ENTRY + GAP_IN + row + GAP_OUT + EXIT
+        site = find_site(cfg, lap, vis, coll, [full + 60, full + 30, full], log) if lap.L >= full + 200 or cfg.get("pit_site") else None
+        if site:
+            break
+    if not site:
+        raise SystemExit("no pit road, and no free, level stretch beside the track where even 12 pit boxes fit. If you know a place, set \"pit_site\" in the "
+                         "track's settings: [start in metres along the lap, length in metres, \"left\" or \"right\"]. Otherwise please report the track")
+    if n < N:
+        log(f"no level stretch is long enough for {N} pit boxes -> {n}"); race["stalls_fit"] = n
+    N = n; s0, L, side = site
     s0 += (L - full) / 2; s1 = s0 + full; HW = float(lap.W[np.arange(int(s0 / lap.step), int(s1 / lap.step)) % lap.n].max())
     if lap.L < full + 200:
         raise SystemExit(f"the lap ({lap.L:.0f} m) is too short for a {full:.0f} m pit road: fewer stalls")

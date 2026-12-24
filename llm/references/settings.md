@@ -64,6 +64,8 @@ slower (Lime Rock Park: 50.7 -> 52.8 s). Then use it only to keep cars on the ro
 
 ## New pit road (tracks without `ai/pit_lane.ai`)
 
+If the track's `AC_PIT_n` boxes stand on a real pit road, that one is used and nothing is built. Setting `pit_site` forces a new one. Where fewer boxes fit than `stalls` asks for, the converter builds as many as fit and lowers `stalls` and `max_cars` in the track's settings (the log says so).
+
 | Key | Default | Meaning |
 |---|---|---|
 | `pit_site` | found by the tool | `[start, length, "left" or "right"]`: metres along the AI lap. 40 stalls need about 620 m |

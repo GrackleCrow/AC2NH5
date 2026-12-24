@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths                                         # noqa: E402
 
-VERSION = "0.3"
+VERSION = "0.3.1"
 MEM = 12_000_000 * 1024                              # the build needs ~8 GB: stop it before the machine runs out (Linux)
 
 
@@ -198,7 +198,16 @@ def main():
             if not os.path.isdir(cfg["src"]):
                 sys.exit(f"the track folder is not there: {cfg['src']} (moved, or a drive that is not connected?)")
             import ac_extract
-            ac_extract.run(cfg)
+            fit = ac_extract.run(cfg)
+            if fit and fit < int(cfg.get("stalls", 40)):             # fewer pit boxes fit than asked for: the field must not be larger
+                cfg["stalls"] = fit; cfg["max_cars"] = min(fit, int(cfg.get("max_cars", fit)))
+                with open(args[1], encoding="utf-8") as f:
+                    raw = json.load(f)
+                raw.update(stalls=cfg["stalls"], max_cars=cfg["max_cars"])
+                with open(args[1] + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(raw, f, indent=2)
+                os.replace(args[1] + ".tmp", args[1])
+                print(f"settings changed: stalls and max_cars = {fit} (a field under 40 cars needs H5 Track Extras)", flush=True)
         elif s == "build":
             os.makedirs(cfg["cache"], exist_ok=True)
             tmp = os.path.join(cfg["cache"], "config.json")

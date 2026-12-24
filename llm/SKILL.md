@@ -32,7 +32,7 @@ Below, `CLI` stands for that program and `CFG` for the track's settings file.
 | `CLI new FOLDER [--layout NAME]` | writes `CFG` (`<key>.json`) for a track folder and prints its path | seconds |
 | `CLI new FOLDER --from FILE` | the same, with the settings someone shared for that track (`FILE` = `<key>.ac2nh5.json`); warns when the track version differs (then `check` and test) | seconds |
 | `CLI share CFG [FILE]` | writes `<key>.ac2nh5.json`: the settings, logos and the track's fingerprint, without local folders. Needs the AC track folder | seconds |
-| `CLI extract CFG` | reads models, AI lines and markers. Builds a pit road if the track has none | under a minute |
+| `CLI extract CFG` | reads models, AI lines and markers. Finds the pit lane if its AI file is missing; builds a pit road if the track has none | under a minute |
 | `CLI build CFG` | makes the scene, `<cache>/<key>.sab`, on the game's own `roadamerica.sab` | 3-20 minutes, about 8 GB of memory. On Linux it stops itself at 12 GB |
 | `CLI check CFG` | tests the scene (`.sab`) against the rules of the game's physics; exit code 1 on a FAIL. It doesn't look at `slot.txt` | seconds |
 | `CLI map CFG` | draws pit road from above: `<cache>/<key>_pits.png` | seconds |
@@ -82,7 +82,7 @@ start the game, and the result is for the user only.
 - The tool replaces the scenery, collision and race data of Heat 5's own Road America. Its sky, sounds and TV cameras stay.
 - Heat 5 parks up to 40 cars in one pit lane, and every car needs a stall. Fewer stalls means a smaller field (`max_cars`).
 - Most trouble is around pit road. Assetto Corsa's pit spots, walls and AI pit lane weren't made for 40 stock cars.
-- Tracks without `ai/pit_lane.ai`, such as public roads, get a new pit road beside a straight, and an AI line and pace of their own.
+- Tracks with pit boxes but no `ai/pit_lane.ai` get their pit lane worked out from the tarmac and walls (`ac_pitline.py`). Tracks without a pit road, such as public roads, get a new pit road beside a straight, and an AI line and pace of their own.
 - Tracks without `ai/fast_lane.ai` can't be converted. The user can record one in Assetto Corsa.
 - Driven in the game so far: Lime Rock Park, Brands Hatch Indy and 17 Mile Drive (14.3 km, no pit road of its own). Ovals are untested, so expect new problems there.
 

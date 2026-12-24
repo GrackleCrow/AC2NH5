@@ -16,6 +16,7 @@ Then use `venv/bin/python ac2nh5.py` in place of `CLI`. From source, settings fi
 | `ac_source.py` | finds the track in a folder, writes the settings (the window also uses it to unpack archives) |
 | `ac_extract.py`, `kn5x.py` | models, AI lines and markers -> `visual.pkl`, `textures.pkl`, `coll.pkl`, `race.pkl` |
 | `ac_pit.py` | builds a pit road for tracks without one, measures the tarmac's real width |
+| `ac_pitline.py` | tracks with `AC_PIT_n` boxes on a real pit road but no `ai/pit_lane.ai`: finds the pit lane from the tarmac and walls, spreads boxes that are too close together. Returns False if it can't, then `ac_pit.py` builds one |
 | `ac_ramp.py` | invisible ramps at curbs with vertical sides |
 | `ac_line.py` | racing line and speeds |
 | `ac_build.py` | the scene. Runs from top to bottom; its comments give the reason for each rule |

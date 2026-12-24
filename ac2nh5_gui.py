@@ -6,12 +6,27 @@ from PySide6.QtCore import Qt, QProcess, QTimer
 from PySide6.QtGui import QFont, QTextCursor
 from PySide6.QtWidgets import (QApplication, QCheckBox, QWidget, QLabel, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
                                QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QFileDialog, QMessageBox, QGroupBox,
-                               QListWidget, QListWidgetItem, QSplitter, QGridLayout)
+                               QListWidget, QListWidgetItem, QSplitter, QGridLayout, QTabWidget)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import ac_source                                                   # noqa: E402
 import paths                                                       # noqa: E402
+import nh5_tracks                                                  # noqa: E402
+
+
+def end_process(proc):
+    """a step and its own children"""
+    pid = int(proc.processId())
+    try:
+        if pid <= 0:                                              # still starting: killpg(0) would end this window too
+            proc.kill()
+        elif paths.WINDOWS:
+            paths.run(["taskkill", "/F", "/T", "/PID", str(pid)])
+        else:
+            os.killpg(pid, signal.SIGKILL)
+    except Exception:
+        proc.kill()
 
 
 class Drop(QLabel):
@@ -45,6 +60,7 @@ class Main(QWidget):
         self.setWindowTitle("AC → NASCAR Heat 5 Track Converter")
         self.resize(1050, 820)
         self.st = paths.settings()
+        self.other_busy = lambda: False
         self.proc = None; self.queue = []; self.cur_cfg = None; self.src = None; self.lays = []
 
         top = QVBoxLayout(self)
@@ -338,6 +354,8 @@ class Main(QWidget):
     def convert(self):
         if not self.cur_cfg or self.busy():
             return
+        if self.other_busy():
+            return self.say("The other tab is still converting a track: one at a time.")
         if paths.game_running():
             return self.say("Close NASCAR Heat 5 first - the build needs ~8 GB of memory.")
         try:
@@ -415,16 +433,7 @@ class Main(QWidget):
     def stop(self):
         if self.busy():
             self.queue = []; self.stopped = True
-            pid = int(self.proc.processId())
-            try:
-                if pid <= 0:                                      # still starting: killpg(0) would end this window too
-                    self.proc.kill()
-                elif paths.WINDOWS:
-                    paths.run(["taskkill", "/F", "/T", "/PID", str(pid)])
-                else:
-                    os.killpg(pid, signal.SIGKILL)
-            except Exception:
-                self.proc.kill()
+            end_process(self.proc)
 
     def busy(self):
         return self.proc is not None and self.proc.state() != QProcess.NotRunning
@@ -462,19 +471,129 @@ class Main(QWidget):
     def save_st(self):
         paths.save_settings(self.st)
 
-    def closeEvent(self, e):
-        if self.busy() and QMessageBox.question(self, "Quit", "A step is still running. Stop it and quit?") != QMessageBox.Yes:
-            return e.ignore()
+    def finish(self):
         self.stop()
         if self.proc:
             self.proc.waitForFinished(5000)
         if getattr(self, "logf", None):
             self.logf.close()
-        e.accept()
+
+
+class ToAC(QWidget):
+    """the other way round: one of Heat 5's own tracks into Assetto Corsa"""
+    def __init__(self):
+        super().__init__()
+        self.proc = None; self.step = ""; self.stopped = False
+        top = QVBoxLayout(self)
+        info = QLabel("Pick one of NASCAR Heat 5's own tracks and press <b>Convert</b>. It takes about 3 minutes. You get a <b>Day</b> and a <b>Night</b> layout. "
+                      f"For a night race, pick the Night layout and the weather “{nh5_tracks.WEATHER_NAME}”.<br>The result is for you only: it contains parts of NASCAR Heat 5, so don't share it.")
+        info.setWordWrap(True); top.addWidget(info)
+        self.list = QListWidget(); self.list.currentItemChanged.connect(lambda *_: self.update_buttons()); top.addWidget(self.list, 2)
+        row = QHBoxLayout()
+        self.b_conv = QPushButton("Convert"); self.b_conv.clicked.connect(lambda: self.start("convert"))
+        self.b_inst = QPushButton("Install in Assetto Corsa"); self.b_inst.clicked.connect(lambda: self.start("install"))
+        self.b_un = QPushButton("Uninstall"); self.b_un.clicked.connect(lambda: self.start("uninstall"))
+        self.b_stop = QPushButton("Stop"); self.b_stop.clicked.connect(self.stop)
+        for b in (self.b_conv, self.b_inst, self.b_un, self.b_stop):
+            row.addWidget(b)
+        top.addLayout(row)
+        self.status = QLabel(""); self.status.setWordWrap(True); top.addWidget(self.status)
+        self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setFont(QFont("monospace", 9)); top.addWidget(self.log, 2)
+        self.fill()
+        self.timer = QTimer(self); self.timer.timeout.connect(self.update_buttons); self.timer.start(3000)
+
+    def fill(self):
+        old = self.key(); self.list.clear()
+        for k in nh5_tracks.available():
+            built = nh5_tracks.converted(k)
+            it = QListWidgetItem(nh5_tracks.STOCK[k][0] + ("   - installed" if nh5_tracks.installed(k) else "   - converted" if built else "")); it.setData(Qt.UserRole, k); self.list.addItem(it)
+            if k == old:
+                self.list.setCurrentItem(it)
+        if not self.list.count():
+            self.status.setText("NASCAR Heat 5 was not found: set its folder in the other tab.")
+        self.update_buttons()
+
+    def key(self):
+        it = self.list.currentItem()
+        return it.data(Qt.UserRole) if it else None
+
+    def busy(self):
+        return self.proc is not None and self.proc.state() != QProcess.NotRunning
+
+    def update_buttons(self):
+        k, b, ac = self.key(), self.busy(), paths.ac_running()
+        self.list.setEnabled(not b); self.b_stop.setEnabled(b and self.step == "convert")
+        self.b_conv.setEnabled(bool(k) and not b and not paths.game_running())
+        self.b_inst.setEnabled(bool(k) and not b and not ac and nh5_tracks.converted(k))
+        self.b_un.setEnabled(bool(k) and not b and not ac and nh5_tracks.installed(k))
+
+    def start(self, step):
+        k = self.key()
+        if not k or self.busy():
+            return
+        if step == "convert" and self.other_busy():
+            return self.say("The other tab is still converting a track: one at a time.")
+        if step == "uninstall" and QMessageBox.question(self, "Uninstall", f"Remove {nh5_tracks.STOCK[k][0]} from Assetto Corsa?") != QMessageBox.Yes:
+            return
+        self.step, self.stopped, self.rest, self.failed = step, False, b"", False; self.say({"convert": f"Converting {nh5_tracks.STOCK[k][0]}…", "install": "Installing…", "uninstall": "Uninstalling…"}[step])
+        p = self.proc = QProcess(self); p.setProcessChannelMode(QProcess.MergedChannels)
+        p.readyReadStandardOutput.connect(lambda p=p: self.read(p)); p.finished.connect(lambda code, st, p=p: self.done(p, code, st))
+        p.errorOccurred.connect(lambda err, p=p: err == QProcess.FailedToStart and self.done(p, -1, None))
+        cmd = paths.worker("ac2nh5.py", "to-ac", *([k] if step == "convert" else [step, k]), "--group"); p.start(cmd[0], cmd[1:]); self.update_buttons()
+
+    def read(self, p):
+        *full, self.rest = (self.rest + bytes(p.readAllStandardOutput())).split(b"\n")      # whole lines only
+        if full:
+            t = b"\n".join(full).decode(errors="replace").replace("\r", ""); self.failed |= any(x.startswith("FAIL ") for x in t.split("\n"))
+            self.log.appendPlainText(t); self.log.moveCursor(QTextCursor.End)
+
+    def done(self, p, code, status):
+        if p is not self.proc:
+            return
+        self.read(p); self.proc = None
+        if self.stopped:
+            work = os.path.join(nh5_tracks.cache(self.key()), "scene.pkl")
+            if os.path.isfile(work):
+                os.remove(work)                                   # up to 600 MB
+            self.say("Stopped.")
+        elif code or status == QProcess.CrashExit:
+            self.say(f"That did not work (exit {code}): see the log.")
+        elif self.step == "convert":
+            self.say("Converted. " + ("Some checks failed: see the FAIL lines in the log. The track may still work. " if self.failed else "") + "Press 'Install in Assetto Corsa' (Assetto Corsa closed).")
+        else:
+            self.say({"install": f"Installed. In Assetto Corsa, pick the Day or Night layout; for Night also the weather “{nh5_tracks.WEATHER_NAME}”.", "uninstall": "Uninstalled."}[self.step])
+        self.fill()
+
+    def say(self, t):
+        self.status.setText(t); self.log.appendPlainText("> " + t)
+
+    def stop(self):
+        if self.busy():
+            self.stopped = True; end_process(self.proc)
+
+    def finish(self):
+        self.stop()
+        if self.proc:
+            self.proc.waitForFinished(5000)
+
+
+class Window(QTabWidget):
+    def __init__(self):
+        super().__init__(); self.resize(1050, 860)
+        self.main, self.to_ac = Main(), ToAC()
+        self.to_ac.other_busy, self.main.other_busy = self.main.busy, self.to_ac.busy
+        self.addTab(self.main, "Assetto Corsa → Heat 5"); self.addTab(self.to_ac, "Heat 5 → Assetto Corsa")
+        self.setWindowTitle(self.main.windowTitle()); self.main.windowTitleChanged.connect(self.setWindowTitle)
+        self.currentChanged.connect(lambda i: i == 1 and not self.to_ac.busy() and self.to_ac.fill())
+
+    def closeEvent(self, e):
+        if (self.main.busy() or self.to_ac.busy()) and QMessageBox.question(self, "Quit", "A step is still running. Stop it and quit?") != QMessageBox.Yes:
+            return e.ignore()
+        self.main.finish(); self.to_ac.finish(); e.accept()
 
 
 if __name__ == "__main__":
-    app = QApplication(sys.argv); w = Main(); w.show()
+    app = QApplication(sys.argv); w = Window(); w.show()
     if len(sys.argv) > 1:
-        QTimer.singleShot(200, lambda: w.load_path(os.path.abspath(sys.argv[1])))
+        QTimer.singleShot(200, lambda: w.main.load_path(os.path.abspath(sys.argv[1])))
     sys.exit(app.exec())

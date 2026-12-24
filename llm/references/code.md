@@ -22,6 +22,7 @@ Then use `venv/bin/python ac2nh5.py` in place of `CLI`. From source, settings fi
 | `unity_write.py`, `dds_tex.py` | write Unity objects and textures |
 | `ac_package.py` | maps, pictures, `slot.txt` |
 | `ac_check.py` | `check`, `map` and `log` |
+| `nh5_tracks.py`, `nh5_extract.py`, `nh5_build.py`, `nh5_check.py`, `kn5w.py` | the other way, `to-ac`: track list and install, reading a stock scene, building the Assetto Corsa track, its checks, the `.kn5` writer |
 
 `race.pkl` holds `fast` (`mid`, `left`, `right`, `speed`, `sideL`, `sideR`), `pit`, `stalls` (position, forward), `sf` (two points) and, with a built pit road, `new_pit`.
 `coll.pkl` holds points and triangles for `asphalt`, `curbs`, `grass`, `sand` and `walls`, as far as the track has them.

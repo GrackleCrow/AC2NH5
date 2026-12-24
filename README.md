@@ -6,6 +6,9 @@ settings, press **Convert**, then **Install**. No stock track is replaced.
 It rebuilds the scenery, collision, racing line, pit road, pit stalls, start/finish line and track maps on top of Heat 5's own Road
 America, which it reads from your installed copy of the game. This repository contains no game files and no tracks.
 
+Since 0.3 it also works the other way: it turns NASCAR Heat 5's own tracks into Assetto Corsa tracks, for day and night races. See
+[Heat 5 tracks in Assetto Corsa](#heat-5-tracks-in-assetto-corsa).
+
 > **Converted tracks are for you.** The Assetto Corsa track belongs to its author, and the result also contains parts of NASCAR Heat 5.
 > Don't share a converted track without permission.
 
@@ -107,6 +110,27 @@ and get a track that drives the same. AC2NH5 never shares the converted track it
 - `AC_TIME_0_L` / `AC_TIME_0_R` are used for start/finish when present.
 - Physics meshes with Assetto Corsa's usual names (`1ROAD`, `1KERB`, `1GRASS`, `1WALL`, …), in capital or small letters
 
+## Heat 5 tracks in Assetto Corsa
+
+Open the **Heat 5 → Assetto Corsa** tab, pick a track, press **Convert**, then **Install in Assetto Corsa** (Assetto Corsa closed). A track takes about 3 minutes and up to 350 MB. The 30 paved
+tracks that come with NASCAR Heat 5 can be converted. The dirt tracks and tracks added by mods can't. You need both games, but none of the Heat 5 mods listed above.
+
+You get the scenery, collision, painted pit boxes, AI racing line and speeds, pit lane, starting grid, timing, map and TV cameras.
+
+**Night races:** each track has a **Day** and a **Night** layout. For a night race pick the Night layout **and** the weather **Night (Heat 5)**, which is installed with
+the track. In the Night layout the track's lamps and signs shine. It is made for the original Assetto Corsa, without the Custom Shaders Patch. For players who have the patch, the
+track also contains floodlights that should switch on after dark. Night races have **not been driven yet**, with or without the patch.
+
+From the command line (`ac2nh5-cli` in the download):
+
+```bash
+venv/bin/python ac2nh5.py to-ac list                     # the tracks, and which are converted or installed
+venv/bin/python ac2nh5.py to-ac talladega --install      # convert and install (Assetto Corsa closed)
+venv/bin/python ac2nh5.py to-ac uninstall talladega
+```
+
+Only Talladega has been driven in Assetto Corsa so far, in an earlier version by day. The others pass automatic checks: no walls or holes on the AI's lines, every pit box on pit road, start/finish crossed once.
+
 ## Settings
 
 See [example-config.json](example-config.json). `ac2nh5.py new` or the window writes this file for you. These optional keys help with a difficult track:
@@ -140,6 +164,7 @@ See [example-config.json](example-config.json). `ac2nh5.py new` or the window wr
 | `ac_check.py` | checks, pit road map, game log |
 | `ac_build.py`, `unity_write.py`, `dds_tex.py` | builds the Heat 5 scene (`.sab`) |
 | `ac_package.py` | maps, track outline, pictures and `slot.txt` |
+| `nh5_tracks.py`, `nh5_extract.py`, `nh5_build.py`, `nh5_check.py`, `kn5w.py` | Heat 5 to Assetto Corsa: track list and install, reading the scene, building the track, checks, the `.kn5` writer |
 | `ac2nh5.py`, `ac2nh5_gui.py`, `paths.py` | commands, window, finding the game |
 
 Assetto Corsa is right-handed and Unity is left-handed, so everything is mirrored in x. The comments in `ac_build.py` explain the rules

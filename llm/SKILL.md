@@ -1,6 +1,6 @@
 ---
 name: ac2nh5
-description: Converts Assetto Corsa tracks into their own tracks for NASCAR Heat 5 with the AC2NH5 command line tool, checks the result without starting the game, and fixes problems found in test drives. Use it when the user wants to convert, port, install, tune or repair an Assetto Corsa track for NASCAR Heat 5 (NH5), or reports a fault on a converted track, such as a black screen, AI hitting the pit wall, cars on the grass, slow AI, wrong pit stalls or pale textures.
+description: Converts Assetto Corsa tracks into their own tracks for NASCAR Heat 5 with the AC2NH5 command line tool, checks the result without starting the game, and fixes problems found in test drives. Use it when the user wants to convert, port, install, tune or repair an Assetto Corsa track for NASCAR Heat 5 (NH5), wants one of Heat 5's own tracks in Assetto Corsa, or reports a fault on a converted track, such as a black screen, AI hitting the pit wall, cars on the grass, slow AI, wrong pit stalls or pale textures.
 ---
 
 # AC2NH5: Assetto Corsa track to NASCAR Heat 5
@@ -68,6 +68,14 @@ The game and a build together can run out of memory, so don't build while the us
    Check and install again each time.
 
 Keep notes of each build: what changed, what the user reported. Change few things at once, or you won't know what helped.
+
+## The other way: Heat 5's own tracks into Assetto Corsa
+
+`CLI to-ac list` shows the 30 paved stock tracks. `CLI to-ac KEY` converts one (about 3 minutes; `--install` also installs it), `CLI to-ac install KEY` and
+`CLI to-ac uninstall KEY` need Assetto Corsa closed. There is no settings file. Every build ends with checks for the Day and the Night layout: read the FAIL lines.
+For a night race the user picks the **Night** layout and the weather **Night (Heat 5)**; with only one of the two it looks wrong. The Custom Shaders Patch floodlights in
+`extension/ext_config.ini` are untested. Dirt tracks and tracks added by mods can't be converted. The same rules apply: ask before the first install, never
+start the game, and the result is for the user only.
 
 ## What to know before you start
 

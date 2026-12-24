@@ -1,7 +1,7 @@
 # PyInstaller: the ready-to-run download. pyinstaller ac2nh5.spec -> dist/AC2NH5/ (AC2NH5 = window, ac2nh5-cli = command line and worker)
 from PyInstaller.utils.hooks import collect_all, copy_metadata
 
-datas, binaries, hidden = [("README.md", "."), ("LICENSE", "."), ("example-config.json", ".")], [], ["ac_build", "ac_extract", "ac_package", "ac_pit", "ac_line", "ac_ramp", "ac_limits", "ac_check"]
+datas, binaries, hidden = [("README.md", "."), ("LICENSE", "."), ("example-config.json", ".")], [], ["ac_build", "ac_extract", "ac_package", "ac_pit", "ac_line", "ac_ramp", "ac_limits", "ac_check", "kn5w", "nh5_tracks", "nh5_extract", "nh5_build", "nh5_check"]
 for pkg in ("UnityPy", "etcpak", "texture2ddecoder", "archspec", "astc_encoder", "tpk_ar"):
     d, b, h = collect_all(pkg)
     datas += d; binaries += b; hidden += h

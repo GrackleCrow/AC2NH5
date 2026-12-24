@@ -24,6 +24,7 @@ jobs:
           dist/AC2NH5/ac2nh5-cli paths
           dist/llm/ac2nh5/cli/ac2nh5-cli paths
           dist/llm/ac2nh5/cli/ac2nh5-cli version
+          for o in --build-to-ac --check-to-ac; do code=0; dist/AC2NH5/ac2nh5-cli $o none 2> err.txt || code=$?; grep -q "KeyError\|No such file\|FileNotFoundError" err.txt; done      # the modules are in it
           python dist/llm/ac2nh5/source/ac2nh5.py version
           rm -rf dist/llm/ac2nh5/source/__pycache__
           test -f dist/llm/ac2nh5/SKILL.md

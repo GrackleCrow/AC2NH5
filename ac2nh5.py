@@ -1,4 +1,4 @@
-"""AC2NH5 - converts an Assetto Corsa track into its own NASCAR Heat 5 track.
+"""AC2NH5 - converts an Assetto Corsa track into its own NASCAR Heat 5 track, and Heat 5's own tracks into Assetto Corsa tracks.
 
 usage: python ac2nh5.py STEP tracks/<key>.json
   new FOLDER   (instead of a config) write tracks/<key>.json for an Assetto Corsa track folder; --layout NAME picks a layout;
@@ -15,6 +15,12 @@ usage: python ac2nh5.py STEP tracks/<key>.json
   paths        (instead of a config) show which folders were found
   log          (instead of a config, or with one) the important lines of the game's last log
   version
+
+the other way round, one of NASCAR Heat 5's own tracks into Assetto Corsa:
+  to-ac list           the tracks, and which are converted or installed
+  to-ac KEY            convert one, with a day and a night layout (about 3 minutes); --install also installs it
+  to-ac install KEY    copy it into Assetto Corsa, with a night weather (Assetto Corsa closed)
+  to-ac uninstall KEY  remove those files again
 """
 import os, sys, json, shutil, subprocess
 
@@ -22,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import paths                                         # noqa: E402
 
-VERSION = "0.2.2"
+VERSION = "0.3"
 MEM = 12_000_000 * 1024                              # the build needs ~8 GB: stop it before the machine runs out (Linux)
 
 
@@ -105,10 +111,47 @@ def uninstall(cfg):
     os.remove(rec); print("uninstalled")
 
 
+def to_ac(args):
+    """one of Heat 5's own tracks -> Assetto Corsa"""
+    import nh5_tracks
+    if args == ["list"]:
+        return nh5_tracks.show()
+    flags = [a for a in args if a.startswith("--")]; args = [a for a in args if a not in flags]
+    step, key = args if len(args) == 2 and args[0] in ("install", "uninstall") else ("convert", args[0] if len(args) == 1 else "")
+    if key not in nh5_tracks.STOCK:
+        sys.exit(f"'{key}' is not one of the tracks that can be converted: see  to-ac list")
+    if step == "convert":
+        if not os.path.isfile(nh5_tracks.scene(key)):
+            sys.exit(f"{key}.sab not found in {paths.tracks()}: set NH5_DIR to the game folder")
+        print(f"== 1/3 reading {nh5_tracks.STOCK[key][0]}", flush=True)
+        import nh5_extract
+        work = os.path.join(nh5_tracks.cache(key), "scene.pkl")
+        try:
+            nh5_extract.run(key)
+            print("== 2/3 building the Assetto Corsa track", flush=True)
+            if subprocess.run(paths.worker("nh5_build.py", key)).returncode:
+                sys.exit("build failed - see the lines above")
+        finally:
+            if os.path.isfile(work):
+                os.remove(work)                      # up to 600 MB, only needed in between
+        print("== 3/3 checking", flush=True)
+        bad = [lay for lay in ("day", "night") if subprocess.run(paths.worker("nh5_check.py", key, lay)).returncode]
+        print("finished" + (f", but some checks failed ({' and '.join(bad)}): see the FAIL lines" if bad else ", all checks passed") + f": {nh5_tracks.folder(key)}", flush=True)
+    if step == "install" or (step == "convert" and "--install" in flags):
+        if paths.ac_running():
+            sys.exit("Assetto Corsa is running - close it first")
+        nh5_tracks.install(key)
+    elif step == "uninstall":
+        if paths.ac_running():
+            sys.exit("Assetto Corsa is running - close it first")
+        nh5_tracks.uninstall(key)
+
+
 def main():
-    if sys.argv[1:2] == ["--build-scene"]:           # the ready-to-run download has no separate ac_build.py to start
+    if sys.argv[1:2] and sys.argv[1] in paths.WORKERS.values():      # the ready-to-run download has no separate scripts to start
+        name = next(k for k, v in paths.WORKERS.items() if v == sys.argv[1])[:-3]
         sys.argv = sys.argv[1:]
-        import ac_build                              # noqa: F401  (runs the build)
+        __import__(name)                             # runs it
         return
     args = [a for a in sys.argv[1:] if a != "--group"]
     if args == ["paths"]:
@@ -126,6 +169,8 @@ def main():
         import resource
         hard = resource.getrlimit(resource.RLIMIT_AS)[1]
         resource.setrlimit(resource.RLIMIT_AS, (MEM if hard == resource.RLIM_INFINITY else min(MEM, hard), hard))
+    if args[0] == "to-ac":
+        return to_ac(args[1:])
     step = args[0]
     opt = lambda k: args[args.index(k) + 1] if k in args[:-1] else None
     if step == "new":

@@ -13,11 +13,14 @@ TRACKS_CFG = (os.path.join(HERE, "tracks") if not FROZEN else
               os.path.join(os.path.dirname(SETTINGS), "tracks") if WINDOWS else os.path.join(HOME, ".local", "share", "ac2nh5", "tracks"))
 
 
+WORKERS = {"ac_build.py": "--build-scene", "nh5_build.py": "--build-to-ac", "nh5_check.py": "--check-to-ac"}      # scripts the ready-to-run download starts through ac2nh5-cli
+
+
 def worker(script, *args):
-    """the command that runs ac2nh5.py / ac_build.py in its own process"""
+    """the command that runs ac2nh5.py or one of WORKERS in its own process"""
     if FROZEN:
         exe = os.path.join(os.path.dirname(sys.executable), "ac2nh5-cli" + (".exe" if WINDOWS else ""))
-        return [exe, *(["--build-scene"] if script == "ac_build.py" else []), *args]
+        return [exe, *([WORKERS[script]] if script in WORKERS else []), *args]
     return [sys.executable, "-I", "-u", "-X", "utf8", os.path.join(HERE, script), *args]
 
 
@@ -100,17 +103,25 @@ def seven_zip():
     return shutil.which("7z") or shutil.which("7za") or next((p for p in (r"C:\Program Files\7-Zip\7z.exe",) if WINDOWS and os.path.isfile(p)), None)
 
 
-def game_running():
+def _running(*exes):
     if WINDOWS:
-        return "NASCARHeat5.exe" in run(["tasklist", "/FI", "IMAGENAME eq NASCARHeat5.exe"]).stdout
+        return any(e.lower() in run(["tasklist", "/FI", f"IMAGENAME eq {e}"]).stdout.lower() for e in exes)
     for pid in filter(str.isdigit, os.listdir("/proc")) if os.path.isdir("/proc") else ():
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
-                if any(a.endswith(b"NASCARHeat5.exe") for a in f.read().split(b"\0")):
+                if any(a.endswith(tuple(e.encode() for e in exes)) for a in f.read().split(b"\0")):
                     return True
         except OSError:
             pass
     return False
+
+
+def game_running():
+    return _running("NASCARHeat5.exe")
+
+
+def ac_running():
+    return _running("acs.exe", "acs_x86.exe", "AssettoCorsa.exe")
 
 
 def show():
